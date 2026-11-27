@@ -222,9 +222,10 @@ export default function App() {
     setGenerating(true);
 
     const stages = [
-      `Scanning top ${genForm.language} YouTube videos for ${genForm.skill}...`,
-      `Matching ${genForm.language} documentation...`,
-      `Mapping ${genForm.days}-day skill tree...`,
+      `Stage 1: Architecting ${genForm.days}-day topic-wise roadmap for ${genForm.skill}...`,
+      `Stage 2: Finding & verifying YouTube video availability per topic...`,
+      `Stage 3: Discovering exact topic documentation & website URLs...`,
+      `Stage 4: Preparing AI topic study guides & code examples...`,
     ];
     let stageIdx = 0;
     setGenStage(stages[0]);
@@ -1783,19 +1784,64 @@ export default function App() {
             {/* MODE B: ACTIVE DAY BENTO LESSON WORKSPACE */}
             {courseMode === 'lesson' && (
               <>
-                {/* Active Day Title Banner */}
+                {/* Active Day Title Banner + Subtopic Chips */}
                 <div>
                   <div className="flex items-center gap-2 text-xs font-bold" style={{ color: 'var(--accent-primary)' }}>
                     <span>
-                      Node {currentDayObj.day} of {activeModule.days}
+                      Day {currentDayObj.day} of {activeModule.days} • Topic Roadmap
                     </span>
                     <span>•</span>
                     <span style={{ color: 'var(--accent-secondary)' }}>{currentDayObj.estimated_time}</span>
                   </div>
                   <h1 className="text-xl font-bold mt-0.5 font-display">
-                    {currentDayObj.title.replace(/^[^:]+:\s*/, '')}
+                    {currentDayObj.topic || currentDayObj.title.replace(/^[^:]+:\s*/, '')}
                   </h1>
+                  {currentDayObj.objective && (
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                      {currentDayObj.objective}
+                    </p>
+                  )}
+                  {Array.isArray(currentDayObj.key_concepts) && currentDayObj.key_concepts.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2.5">
+                      {currentDayObj.key_concepts.map((concept, cIdx) => (
+                        <span
+                          key={cIdx}
+                          className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold border"
+                          style={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {concept}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
+
+                {/* Video Unavailable Notice Banner (when video is missing, unavailable, or low views/likes) */}
+                {currentDayObj.video_status && currentDayObj.video_status.available === false && (
+                  <div
+                    className="p-3.5 rounded-2xl border text-xs flex items-start gap-2.5"
+                    style={{
+                      backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                      borderColor: 'rgba(245, 158, 11, 0.35)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <Youtube className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent-secondary)' }} />
+                    <div className="space-y-1">
+                      <div className="font-bold" style={{ color: 'var(--accent-secondary)' }}>
+                        Video isn&apos;t available for this topic
+                      </div>
+                      <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                        {currentDayObj.video_status.message ||
+                          "No verified high-view YouTube video was found for this specific topic. Here are the exact website & documentation URLs and AI-generated topic guide below."}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Embedded YouTube Player */}
                 {embeddedVideoId && (
@@ -1809,7 +1855,7 @@ export default function App() {
                     >
                       <span className="font-bold flex items-center gap-1.5" style={{ color: 'var(--accent-primary)' }}>
                         <Youtube className="w-4 h-4" />
-                        Video Player
+                        Verified Topic Video Player
                       </span>
                       <button
                         type="button"
@@ -1832,18 +1878,19 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Best Free Resources Bento Stack */}
+                {/* Topic-Specific Video, Exact Documentation URLs & AI-Generated Docs */}
                 <div className="space-y-3">
                   <h3
                     className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-secondary)' }} />
-                    <span>Curated Free Resources</span>
+                    <span>Topic Video, Websites & Documentation</span>
                   </h3>
 
                   {(currentDayObj.resources || []).map((res) => {
                     const isYoutube = res.type === 'youtube' || res.type === 'youtube_search';
+                    const isAiDoc = res.type === 'ai_generated_doc';
                     const isResDone = completedResources.includes(res.id);
                     const thumbUrl =
                       res.thumbnail || (res.video_id ? `https://i.ytimg.com/vi/${res.video_id}/hqdefault.jpg` : '');
@@ -1892,9 +1939,27 @@ export default function App() {
                                   color: 'var(--accent-primary)',
                                 }}
                               >
-                                {isYoutube ? <Youtube className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
-                                {isYoutube ? 'YouTube' : 'Docs'}
+                                {isYoutube ? (
+                                  <Youtube className="w-3 h-3" />
+                                ) : isAiDoc ? (
+                                  <Sparkles className="w-3 h-3" />
+                                ) : (
+                                  <FileText className="w-3 h-3" />
+                                )}
+                                {isYoutube ? 'Verified Topic Video' : isAiDoc ? 'AI Generated Docs' : 'Exact Docs / Website'}
                               </span>
+
+                              {res.authority && !isYoutube && (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md"
+                                  style={{
+                                    backgroundColor: 'var(--bg-elevated)',
+                                    color: 'var(--accent-secondary)',
+                                  }}
+                                >
+                                  {res.authority}
+                                </span>
+                              )}
 
                               {res.views && (
                                 <span
@@ -1920,51 +1985,112 @@ export default function App() {
                                   {res.likes}
                                 </span>
                               )}
-                            </div>
-
-                            <h4 className="font-semibold text-xs leading-snug line-clamp-1">{res.title}</h4>
-                            <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                              {res.channel || res.source || 'Official Docs'}
-                            </div>
-
-                            <div className="mt-2 flex items-center gap-2">
-                              {res.video_id && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEmbeddedVideoId(embeddedVideoId === res.video_id ? null : res.video_id)
-                                  }
-                                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                              {res.duration && isYoutube && (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md"
                                   style={{
-                                    backgroundColor: 'var(--accent-primary)',
-                                    color: 'var(--btn-text)',
+                                    backgroundColor: 'var(--bg-elevated)',
+                                    color: 'var(--text-muted)',
                                   }}
                                 >
-                                  <Play className="w-3 h-3 fill-current" />
-                                  <span>{embeddedVideoId === res.video_id ? 'Hide' : 'Watch'}</span>
-                                </button>
+                                  <Clock className="w-2.5 h-2.5" />
+                                  {res.duration}
+                                </span>
                               )}
+                            </div>
 
-                              <a
-                                href={res.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1"
+                            <h4 className="font-semibold text-xs leading-snug">{res.title}</h4>
+                            <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
+                              {res.channel || res.source || 'Official Docs'}
+                              {res.url && !isYoutube ? ` • ${res.url}` : ''}
+                            </div>
+
+                            {isAiDoc && res.content && (
+                              <div
+                                className="mt-2.5 p-3 rounded-xl border text-xs whitespace-pre-wrap leading-relaxed"
                                 style={{
-                                  backgroundColor: 'var(--bg-elevated)',
+                                  backgroundColor: 'var(--bg-input)',
+                                  borderColor: 'var(--border-subtle)',
                                   color: 'var(--text-primary)',
                                 }}
                               >
-                                <span>Open</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            </div>
+                                {res.content}
+                              </div>
+                            )}
+
+                            {!isAiDoc && (
+                              <div className="mt-2 flex items-center gap-2">
+                                {res.video_id && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEmbeddedVideoId(embeddedVideoId === res.video_id ? null : res.video_id)
+                                    }
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                                    style={{
+                                      backgroundColor: 'var(--accent-primary)',
+                                      color: 'var(--btn-text)',
+                                    }}
+                                  >
+                                    <Play className="w-3 h-3 fill-current" />
+                                    <span>{embeddedVideoId === res.video_id ? 'Hide Player' : 'Watch Video'}</span>
+                                  </button>
+                                )}
+
+                                {res.url && (
+                                  <a
+                                    href={res.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1"
+                                    style={{
+                                      backgroundColor: 'var(--bg-elevated)',
+                                      color: 'var(--text-primary)',
+                                    }}
+                                  >
+                                    <span>{isYoutube ? 'Open on YouTube' : 'Open Exact URL'}</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
                     );
                   })}
                 </div>
+
+                {/* Built-in AI-Generated Topic Study Guide & Code Reference */}
+                {currentDayObj.ai_generated_docs &&
+                  !(currentDayObj.resources || []).some((r) => r.type === 'ai_generated_doc') && (
+                    <details
+                      className="group rounded-2xl border p-3.5 transition"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-bold">
+                        <span className="flex items-center gap-2">
+                          <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                          <span>{currentDayObj.ai_generated_docs.title || 'AI Topic Documentation & Code Guide'}</span>
+                        </span>
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
+                          style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--accent-secondary)' }}
+                        >
+                          Read AI Docs ▾
+                        </span>
+                      </summary>
+                      <div
+                        className="mt-3 pt-3 border-t text-xs whitespace-pre-wrap leading-relaxed"
+                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                      >
+                        {currentDayObj.ai_generated_docs.content}
+                      </div>
+                    </details>
+                  )}
 
                 {/* Bento Grid Bottom Row: Daily Lab + Study Notes */}
                 <div className="grid sm:grid-cols-2 gap-3.5">

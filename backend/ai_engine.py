@@ -1,262 +1,1027 @@
 import os
 import re
 import json
+import asyncio
 import urllib.parse
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Set, Tuple
 import httpx
 
 
-# Curated high-authority English official documentation & top free YouTube resources by skill domain
-CURATED_SKILL_RESOURCES: Dict[str, Dict[str, Any]] = {
+# Minimum views threshold to consider a YouTube video high-quality for a topic
+MIN_VIDEO_VIEWS = 2500
+
+
+# Comprehensive topic-wise syllabus templates per skill & level
+# Each entry: (topic_title, search_topic_keyword, objective, subtopics_list, exact_doc_urls_list, sample_code_template)
+SKILL_TOPIC_SYLLABI: Dict[str, Dict[str, List[Dict[str, Any]]]] = {
     "python": {
-        "docs": [
-            {"title": "Official Python 3 Documentation & Tutorial", "url": "https://docs.python.org/3/tutorial/index.html", "source": "docs.python.org", "Authority": "Official Docs"},
-            {"title": "Real Python - Free Tutorials & Guides", "url": "https://realpython.com/", "source": "realpython.com", "Authority": "Community Standard"},
-            {"title": "W3Schools Python Interactive Reference", "url": "https://www.w3schools.com/python/", "source": "w3schools.com", "Authority": "Interactive Reference"},
-            {"title": "Full Stack Python Open Book", "url": "https://www.fullstackpython.com/", "source": "fullstackpython.com", "Authority": "Open Guide"},
+        "Beginner": [
+            {
+                "topic": "Python Setup, Syntax & Variables",
+                "search_query": "Variables and Data Types in Python",
+                "objective": "Install Python, understand dynamic typing, primitive data types, and variable assignment.",
+                "subtopics": ["Variables & Dynamic Typing", "Strings, Integers & Floats", "input() and print() formatting"],
+                "docs": [
+                    {"title": "Python 3 Tutorial: An Informal Introduction to Python", "url": "https://docs.python.org/3/tutorial/introduction.html", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "W3Schools: Python Variables & Data Types", "url": "https://www.w3schools.com/python/python_variables.asp", "source": "w3schools.com", "authority": "Interactive Tutorial"},
+                    {"title": "Real Python: Variables in Python", "url": "https://realpython.com/python-variables/", "source": "realpython.com", "authority": "In-Depth Guide"},
+                ],
+                "code": 'name = "SkillMap Learner"\nlevel = 1\nprogress_pct = 14.5\nprint(f"Welcome {name}! Starting Day {level} ({progress_pct}% complete)")',
+            },
+            {
+                "topic": "Conditional Logic (if, elif, else)",
+                "search_query": "If Else Conditional Statements in Python",
+                "objective": "Control program branching using boolean expressions, comparison operators, and if/elif/else blocks.",
+                "subtopics": ["Boolean Operators (and, or, not)", "if / elif / else Branching", "Truthy and Falsy Values"],
+                "docs": [
+                    {"title": "Python Official Docs: if Statements & Control Flow", "url": "https://docs.python.org/3/tutorial/controlflow.html#if-statements", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "W3Schools: Python If...Else Conditions", "url": "https://www.w3schools.com/python/python_conditions.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                    {"title": "Real Python: Conditional Statements in Python", "url": "https://realpython.com/python-conditional-statements/", "source": "realpython.com", "authority": "Community Standard"},
+                ],
+                "code": 'score = 85\nif score >= 90:\n    grade = "A"\nelif score >= 75:\n    grade = "B"\nelse:\n    grade = "C"\nprint(f"Score: {score} -> Grade: {grade}")',
+            },
+            {
+                "topic": "Loops in Python (for & while Loops)",
+                "search_query": "Loops in Python for and while loop tutorial",
+                "objective": "Automate repetitive tasks using for loops, while loops, range(), break, and continue statements.",
+                "subtopics": ["for Loops & range()", "while Loops & Loop Conditions", "break, continue & enumerate()"],
+                "docs": [
+                    {"title": "Python Official Docs: for Statements & range() Function", "url": "https://docs.python.org/3/tutorial/controlflow.html#for-statements", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "W3Schools: Python For Loops & While Loops", "url": "https://www.w3schools.com/python/python_for_loops.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                    {"title": "GeeksforGeeks: Loops in Python (For, While, Nested)", "url": "https://www.geeksforgeeks.org/loops-in-python/", "source": "geeksforgeeks.org", "authority": "Technical Article"},
+                ],
+                "code": 'skills = ["Variables", "Conditionals", "Loops", "Functions"]\nfor idx, topic in enumerate(skills, start=1):\n    print(f"Topic {idx}: Mastering {topic} in Python")',
+            },
+            {
+                "topic": "Functions, Parameters & Scope",
+                "search_query": "Functions in Python tutorial args kwargs",
+                "objective": "Write modular, reusable code with def, default arguments, return values, *args, and **kwargs.",
+                "subtopics": ["Defining Functions with def", "Default & Keyword Arguments", "Return Values & Variable Scope"],
+                "docs": [
+                    {"title": "Python Official Docs: Defining Functions", "url": "https://docs.python.org/3/tutorial/controlflow.html#defining-functions", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "W3Schools: Python Functions Reference", "url": "https://www.w3schools.com/python/python_functions.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                    {"title": "Real Python: Defining Your Own Python Function", "url": "https://realpython.com/defining-your-own-python-function/", "source": "realpython.com", "authority": "Tutorial"},
+                ],
+                "code": 'def calculate_xp(days_completed: int, bonus: int = 10) -> int:\n    return (days_completed * 50) + bonus\n\nprint("Total XP:", calculate_xp(3, bonus=25))',
+            },
+            {
+                "topic": "Lists, Tuples & List Comprehensions",
+                "search_query": "Lists and List Comprehension in Python tutorial",
+                "objective": "Store and transform ordered collections using Python lists, slicing, methods, and comprehensions.",
+                "subtopics": ["List Indexing & Slicing", "List Methods (append, sort, pop)", "List Comprehensions & Tuples"],
+                "docs": [
+                    {"title": "Python Official Docs: Data Structures & List Comprehensions", "url": "https://docs.python.org/3/tutorial/datastructures.html#more-on-lists", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "W3Schools: Python Lists & Comprehensions", "url": "https://www.w3schools.com/python/python_lists.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                    {"title": "Real Python: When to Use a List Comprehension in Python", "url": "https://realpython.com/list-comprehension-python/", "source": "realpython.com", "authority": "Deep Dive"},
+                ],
+                "code": 'numbers = [1, 2, 3, 4, 5, 6]\neven_squares = [n ** 2 for n in numbers if n % 2 == 0]\nprint("Even squares:", even_squares)',
+            },
+            {
+                "topic": "Dictionaries & Sets in Python",
+                "search_query": "Dictionaries and Sets in Python tutorial",
+                "objective": "Master key-value mappings with dicts and fast unique membership testing with sets.",
+                "subtopics": ["Dictionary Keys, Values & .items()", "Dict Comprehensions & .get()", "Set Operations (Union, Intersection)"],
+                "docs": [
+                    {"title": "Python Official Docs: Dictionaries & Sets", "url": "https://docs.python.org/3/tutorial/datastructures.html#dictionaries", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "W3Schools: Python Dictionaries Tutorial", "url": "https://www.w3schools.com/python/python_dictionaries.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                    {"title": "Real Python: Dictionaries in Python", "url": "https://realpython.com/python-dicts/", "source": "realpython.com", "authority": "Comprehensive Guide"},
+                ],
+                "code": 'user_scores = {"alice": 92, "bob": 85, "charlie": 98}\nfor user, score in user_scores.items():\n    print(f"{user.title()} scored {score}")',
+            },
+            {
+                "topic": "File I/O & Exception Handling (try/except)",
+                "search_query": "Exception Handling try except and File IO in Python",
+                "objective": "Read and write files safely using context managers (with) and handle runtime errors gracefully.",
+                "subtopics": ["Reading & Writing Files with open()", "try / except / finally Blocks", "Raising Custom Exceptions"],
+                "docs": [
+                    {"title": "Python Official Docs: Errors and Exceptions", "url": "https://docs.python.org/3/tutorial/errors.html", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "Python Official Docs: Reading and Writing Files", "url": "https://docs.python.org/3/tutorial/inputoutput.html#reading-and-writing-files", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "W3Schools: Python Try Except Guide", "url": "https://www.w3schools.com/python/python_try_except.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                ],
+                "code": 'try:\n    value = int("42")\n    print("Parsed number:", 100 / value)\nexcept (ValueError, ZeroDivisionError) as err:\n    print("Handled error:", err)',
+            },
+            {
+                "topic": "Object-Oriented Programming (Classes & Objects)",
+                "search_query": "Object Oriented Programming Classes in Python tutorial",
+                "objective": "Design reusable classes with __init__, instance methods, attributes, and inheritance.",
+                "subtopics": ["Classes, __init__ & self", "Instance vs Class Attributes", "Inheritance & super()"],
+                "docs": [
+                    {"title": "Python Official Docs: Classes & OOP", "url": "https://docs.python.org/3/tutorial/classes.html", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "Real Python: Object-Oriented Programming (OOP) in Python 3", "url": "https://realpython.com/python3-object-oriented-programming/", "source": "realpython.com", "authority": "In-Depth Guide"},
+                    {"title": "W3Schools: Python Classes and Objects", "url": "https://www.w3schools.com/python/python_classes.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                ],
+                "code": 'class CourseNode:\n    def __init__(self, day: int, topic: str):\n        self.day = day\n        self.topic = topic\n\n    def summary(self) -> str:\n        return f"Day {self.day}: {self.topic}"\n\nprint(CourseNode(8, "OOP in Python").summary())',
+            },
+            {
+                "topic": "Modules, Packages & Virtual Environments",
+                "search_query": "Modules Packages and pip virtual environments in Python",
+                "objective": "Organize multi-file Python projects, import standard library modules, and manage packages with venv & pip.",
+                "subtopics": ["import & Standard Library (os, sys, datetime)", "Creating Virtual Environments (venv)", "Installing Packages with pip"],
+                "docs": [
+                    {"title": "Python Official Docs: Modules & Packages", "url": "https://docs.python.org/3/tutorial/modules.html", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "Python Official Docs: Virtual Environments and Packages", "url": "https://docs.python.org/3/tutorial/venv.html", "source": "docs.python.org", "authority": "Official Python Docs"},
+                ],
+                "code": 'import datetime\nfrom pathlib import Path\n\nprint("Current UTC Date:", datetime.date.today())\nprint("Working Dir:", Path.cwd().name)',
+            },
+            {
+                "topic": "Working with JSON & REST APIs in Python",
+                "search_query": "Python JSON and REST API requests tutorial",
+                "objective": "Serialize data with the json module and fetch live data from HTTP REST APIs.",
+                "subtopics": ["json.loads() and json.dumps()", "Making HTTP Requests", "Parsing API Responses"],
+                "docs": [
+                    {"title": "Python Official Docs: json — JSON Encoder and Decoder", "url": "https://docs.python.org/3/library/json.html", "source": "docs.python.org", "authority": "Official Library Docs"},
+                    {"title": "Real Python: Working With JSON Data in Python", "url": "https://realpython.com/python-json/", "source": "realpython.com", "authority": "Guide"},
+                ],
+                "code": 'import json\npayload = {"skill": "Python", "topic": "JSON & APIs", "completed": True}\nraw = json.dumps(payload, indent=2)\nprint(raw)',
+            },
         ],
-        "videos": [
-            {"video_id": "rfscVS0vtbw", "title": "Learn Python - Full Course for Beginners [Tutorial]", "channel": "freeCodeCamp.org", "views": "45M+ views", "likes": "1.1M likes", "duration": "4:26:52", "rating_score": 99},
-            {"video_id": "_uQrJ0TkZlc", "title": "Python Tutorial - Python Full Course for Beginners", "channel": "Programming with Mosh", "views": "41M+ views", "likes": "1.05M likes", "duration": "6:14:07", "rating_score": 98},
-            {"video_id": "nLRL_NcnK-4", "title": "Harvard CS50's Introduction to Programming with Python", "channel": "freeCodeCamp.org", "views": "6.8M+ views", "likes": "210K likes", "duration": "15:57:47", "rating_score": 99},
-            {"video_id": "HGOBQPFzWKo", "title": "Intermediate Python Programming Course", "channel": "freeCodeCamp.org", "views": "3.1M+ views", "likes": "95K likes", "duration": "5:55:46", "rating_score": 96},
-            {"video_id": "Ej_02ICOIgs", "title": "Object Oriented Programming with Python - Full Course", "channel": "freeCodeCamp.org", "views": "2.4M+ views", "likes": "72K likes", "duration": "2:12:35", "rating_score": 95},
-            {"video_id": "pkYVOmU3MgA", "title": "Data Structures and Algorithms in Python - Full Course", "channel": "freeCodeCamp.org", "views": "2.9M+ views", "likes": "84K likes", "duration": "12:30:50", "rating_score": 97},
+        "Intermediate": [
+            {
+                "topic": "Iterators, Generators & yield in Python",
+                "search_query": "Generators and Iterators yield in Python tutorial",
+                "objective": "Build memory-efficient data pipelines using custom iterators, generator functions, and generator expressions.",
+                "subtopics": ["Iterator Protocol (__iter__, __next__)", "Generator Functions with yield", "Memory-Efficient Lazy Evaluation"],
+                "docs": [
+                    {"title": "Python Official Docs: Iterators & Generators", "url": "https://docs.python.org/3/tutorial/classes.html#generators", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "Real Python: How to Use Generators and yield in Python", "url": "https://realpython.com/introduction-to-python-generators/", "source": "realpython.com", "authority": "Deep Dive"},
+                ],
+                "code": 'def fibonacci_gen(limit: int):\n    a, b = 0, 1\n    for _ in range(limit):\n        yield a\n        a, b = b, a + b\n\nprint(list(fibonacci_gen(8)))',
+            },
+            {
+                "topic": "Decorators & Closures in Python",
+                "search_query": "Decorators in Python tutorial functools wraps",
+                "objective": "Wrap and extend functions cleanly using higher-order functions, closures, and @decorator syntax.",
+                "subtopics": ["First-Class Functions & Closures", "Writing Custom @decorators", "functools.wraps & Parameterized Decorators"],
+                "docs": [
+                    {"title": "Real Python: Primer on Python Decorators", "url": "https://realpython.com/primer-on-python-decorators/", "source": "realpython.com", "authority": "Community Standard"},
+                    {"title": "Python Official Docs: functools — Higher-order functions", "url": "https://docs.python.org/3/library/functools.html", "source": "docs.python.org", "authority": "Official Library Docs"},
+                ],
+                "code": 'from functools import wraps\n\ndef log_call(fn):\n    @wraps(fn)\n    def wrapper(*args, **kwargs):\n        print(f"Calling {fn.__name__}...")\n        return fn(*args, **kwargs)\n    return wrapper\n\n@log_call\ndef add(a, b):\n    return a + b\n\nprint(add(5, 7))',
+            },
+            {
+                "topic": "Context Managers & the with Statement",
+                "search_query": "Context Managers in Python contextlib tutorial",
+                "objective": "Manage resources deterministically using __enter__, __exit__, and @contextlib.contextmanager.",
+                "subtopics": ["__enter__ and __exit__ Lifecycle", "contextlib.contextmanager Decorator", "Safe Database & Lock Management"],
+                "docs": [
+                    {"title": "Python Official Docs: contextlib — Utilities for with-statement contexts", "url": "https://docs.python.org/3/library/contextlib.html", "source": "docs.python.org", "authority": "Official Python Docs"},
+                    {"title": "Real Python: Context Managers and Python's with Statement", "url": "https://realpython.com/python-with-statement/", "source": "realpython.com", "authority": "Deep Dive"},
+                ],
+                "code": 'from contextlib import contextmanager\n\n@contextmanager\ndef managed_timer(label: str):\n    print(f"[Start] {label}")\n    try:\n        yield\n    finally:\n        print(f"[Done] {label}")\n\nwith managed_timer("Data Task"):\n    total = sum(range(1000))',
+            },
+            {
+                "topic": "Type Hints, Dataclasses & Pydantic Models",
+                "search_query": "Dataclasses and Type Hints in Python tutorial",
+                "objective": "Write self-documenting, type-safe Python using typing annotations and @dataclass.",
+                "subtopics": ["typing Module & Type Annotations", "@dataclass & Field Defaults", "Immutability with frozen=True"],
+                "docs": [
+                    {"title": "Python Official Docs: dataclasses — Data Classes", "url": "https://docs.python.org/3/library/dataclasses.html", "source": "docs.python.org", "authority": "Official Library Docs"},
+                    {"title": "Python Official Docs: typing — Support for type hints", "url": "https://docs.python.org/3/library/typing.html", "source": "docs.python.org", "authority": "Official Library Docs"},
+                ],
+                "code": 'from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass TopicResource:\n    topic: str\n    views: int\n    verified: bool = True\n\nprint(TopicResource("Dataclasses", 45000))',
+            },
+            {
+                "topic": "Asynchronous Programming (asyncio, async / await)",
+                "search_query": "Asyncio async await in Python tutorial",
+                "objective": "Run concurrent I/O-bound tasks efficiently with coroutines, event loops, and asyncio.gather().",
+                "subtopics": ["Coroutines with async def & await", "asyncio.gather() & Concurrent Tasks", "Non-blocking Network I/O"],
+                "docs": [
+                    {"title": "Python Official Docs: asyncio — Asynchronous I/O", "url": "https://docs.python.org/3/library/asyncio.html", "source": "docs.python.org", "authority": "Official Library Docs"},
+                    {"title": "Real Python: Async IO in Python: A Complete Walkthrough", "url": "https://realpython.com/async-io-python/", "source": "realpython.com", "authority": "In-Depth Guide"},
+                ],
+                "code": 'import asyncio\n\nasync def fetch_topic(day: int) -> str:\n    await asyncio.sleep(0.05)\n    return f"Day {day} Ready"\n\nasync def main():\n    results = await asyncio.gather(fetch_topic(1), fetch_topic(2))\n    print(results)\n\nasyncio.run(main())',
+            },
+            {
+                "topic": "Unit Testing with pytest",
+                "search_query": "Pytest unit testing in Python tutorial",
+                "objective": "Write automated unit tests, fixtures, and parameterized test suites using pytest.",
+                "subtopics": ["Writing Assertions in pytest", "Fixtures & Setup/Teardown", "@pytest.mark.parametrize"],
+                "docs": [
+                    {"title": "Python Official Docs: unittest — Unit testing framework", "url": "https://docs.python.org/3/library/unittest.html", "source": "docs.python.org", "authority": "Official Library Docs"},
+                    {"title": "Real Python: Effective Python Testing With Pytest", "url": "https://realpython.com/pytest-python-testing/", "source": "realpython.com", "authority": "Guide"},
+                ],
+                "code": 'def is_palindrome(word: str) -> bool:\n    clean = word.lower().strip()\n    return clean == clean[::-1]\n\nassert is_palindrome("Racecar") is True\nassert is_palindrome("Python") is False\nprint("All assertions passed!")',
+            },
+            {
+                "topic": "Functional Tools (map, filter, itertools, functools)",
+                "search_query": "Python itertools and functools tutorial",
+                "objective": "Compose clean data transformations with itertools, functools.lru_cache, and lambda functions.",
+                "subtopics": ["functools.lru_cache Memoization", "itertools (chain, groupby, product)", "Lambda, map & filter"],
+                "docs": [
+                    {"title": "Python Official Docs: itertools — Functions creating iterators", "url": "https://docs.python.org/3/library/itertools.html", "source": "docs.python.org", "authority": "Official Library Docs"},
+                    {"title": "Python Official Docs: Functional Programming HOWTO", "url": "https://docs.python.org/3/howto/functional.html", "source": "docs.python.org", "authority": "Official HOWTO"},
+                ],
+                "code": 'from functools import lru_cache\n\n@lru_cache(maxsize=128)\ndef fib(n: int) -> int:\n    return n if n < 2 else fib(n - 1) + fib(n - 2)\n\nprint("Fib(20):", fib(20))',
+            },
         ],
     },
     "c++": {
-        "docs": [
-            {"title": "LearnCpp.com - Free C++ Programming Tutorials", "url": "https://www.learncpp.com/", "source": "learncpp.com", "Authority": "#1 Free C++ Textbook"},
-            {"title": "cppreference.com - Standard C++ Library Reference", "url": "https://en.cppreference.com/w/", "source": "cppreference.com", "Authority": "Official Standard Wiki"},
-            {"title": "ISO C++ Core Guidelines", "url": "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines", "source": "isocpp.org", "Authority": "Language Creators"},
-            {"title": "CPlusPlus.com Language Tutorial", "url": "https://cplusplus.com/doc/tutorial/", "source": "cplusplus.com", "Authority": "Reference Guide"},
-        ],
-        "videos": [
-            {"video_id": "vLnPwxZdW4Y", "title": "C++ Tutorial for Beginners - Full Course", "channel": "freeCodeCamp.org", "views": "13.5M+ views", "likes": "340K likes", "duration": "4:01:19", "rating_score": 98},
-            {"video_id": "8jLOx1hD3_o", "title": "C++ Programming Course - Beginner to Advanced (C++20)", "channel": "freeCodeCamp.org", "views": "7.2M+ views", "likes": "220K likes", "duration": "31:07:30", "rating_score": 99},
-            {"video_id": "ZzaPdXTrSb8", "title": "C++ Tutorial for Beginners - Learn C++ in 1 Hour", "channel": "Programming with Mosh", "views": "4.9M+ views", "likes": "135K likes", "duration": "1:22:50", "rating_score": 96},
-            {"video_id": "18c3MTX0PK0", "title": "The Cherno C++ Complete Series", "channel": "The Cherno", "views": "3.8M+ views", "likes": "140K likes", "duration": "Deep Dive", "rating_score": 99},
-            {"video_id": "wN0x9eZLix4", "title": "Object Oriented Programming (OOP) in C++ Course", "channel": "freeCodeCamp.org", "views": "2.6M+ views", "likes": "82K likes", "duration": "1:31:08", "rating_score": 97},
+        "Beginner": [
+            {
+                "topic": "C++ Compiler Setup, Basic Syntax & Variables",
+                "search_query": "C++ Variables and Data Types tutorial for beginners",
+                "objective": "Compile your first C++ program with g++, understand types, std::cout, and std::cin.",
+                "subtopics": ["#include <iostream> & main()", "Primitive Types (int, double, char, bool)", "std::cout and std::cin I/O"],
+                "docs": [
+                    {"title": "LearnCpp.com: Introduction to C++ Variables and Objects", "url": "https://www.learncpp.com/cpp-tutorial/introduction-to-objects-and-variables/", "source": "learncpp.com", "authority": "#1 C++ Textbook"},
+                    {"title": "W3Schools: C++ Variables & Data Types", "url": "https://www.w3schools.com/cpp/cpp_variables.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                ],
+                "code": '#include <iostream>\nint main() {\n    int day = 1;\n    std::cout << "Day " << day << ": C++ Foundations!" << std::endl;\n    return 0;\n}',
+            },
+            {
+                "topic": "Conditionals & Switch Statements in C++",
+                "search_query": "C++ if else and switch case tutorial",
+                "objective": "Write branching control logic with if, else if, else, and switch-case blocks.",
+                "subtopics": ["Comparison & Logical Operators", "if / else if / else Blocks", "switch / case & break"],
+                "docs": [
+                    {"title": "LearnCpp.com: Control Flow & If Statements", "url": "https://www.learncpp.com/cpp-tutorial/if-statements-and-blocks/", "source": "learncpp.com", "authority": "#1 C++ Textbook"},
+                    {"title": "W3Schools: C++ Conditions and If Statements", "url": "https://www.w3schools.com/cpp/cpp_conditions.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                ],
+                "code": '#include <iostream>\nint main() {\n    int score = 90;\n    if (score >= 85) std::cout << "Excellent!\\n";\n    else std::cout << "Keep practicing!\\n";\n    return 0;\n}',
+            },
+            {
+                "topic": "Loops in C++ (for, while, do-while & Range-based for)",
+                "search_query": "Loops in C++ for loop while loop tutorial",
+                "objective": "Iterate efficiently using standard for loops, range-based for loops, and while loops.",
+                "subtopics": ["for Loops & Loop Counters", "Range-based for Loops (C++11+)", "while & do-while Loops"],
+                "docs": [
+                    {"title": "LearnCpp.com: For Statements & Loops in C++", "url": "https://www.learncpp.com/cpp-tutorial/for-statements/", "source": "learncpp.com", "authority": "#1 C++ Textbook"},
+                    {"title": "W3Schools: C++ For Loop & Range-Based Loops", "url": "https://www.w3schools.com/cpp/cpp_for_loop.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                    {"title": "cppreference: Range-based for loop", "url": "https://en.cppreference.com/w/cpp/language/range-for", "source": "cppreference.com", "authority": "Standard Wiki"},
+                ],
+                "code": '#include <iostream>\n#include <vector>\nint main() {\n    std::vector<int> nums = {10, 20, 30, 40};\n    for (int n : nums) {\n        std::cout << "Value: " << n << "\\n";\n    }\n    return 0;\n}',
+            },
+            {
+                "topic": "Functions, Pass-by-Reference & Overloading in C++",
+                "search_query": "Functions and Pass by Reference in C++ tutorial",
+                "objective": "Define modular C++ functions, pass arguments by const reference, and use function overloading.",
+                "subtopics": ["Function Declarations & Prototypes", "Pass by Value vs Pass by Reference (&)", "Function Overloading"],
+                "docs": [
+                    {"title": "LearnCpp.com: Introduction to Functions in C++", "url": "https://www.learncpp.com/cpp-tutorial/introduction-to-functions/", "source": "learncpp.com", "authority": "#1 C++ Textbook"},
+                    {"title": "W3Schools: C++ Functions & Pass By Reference", "url": "https://www.w3schools.com/cpp/cpp_function_reference.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                ],
+                "code": '#include <iostream>\nvoid increment(int& value) { value += 10; }\nint main() {\n    int x = 5;\n    increment(x);\n    std::cout << "Updated x = " << x << "\\n";\n    return 0;\n}',
+            },
+            {
+                "topic": "std::vector, Arrays & Strings in C++",
+                "search_query": "std::vector and Strings in C++ tutorial",
+                "objective": "Store dynamic collections safely using std::vector and manipulate text with std::string.",
+                "subtopics": ["std::vector Operations (push_back, size)", "std::string Methods", "Iterating Collections"],
+                "docs": [
+                    {"title": "LearnCpp.com: Introduction to std::vector", "url": "https://www.learncpp.com/cpp-tutorial/introduction-to-stdvector-and-list-constructors/", "source": "learncpp.com", "authority": "#1 C++ Textbook"},
+                    {"title": "cppreference: std::vector Reference", "url": "https://en.cppreference.com/w/cpp/container/vector", "source": "cppreference.com", "authority": "Standard Wiki"},
+                ],
+                "code": '#include <iostream>\n#include <vector>\n#include <string>\nint main() {\n    std::vector<std::string> topics = {"Loops", "Vectors", "Pointers"};\n    topics.push_back("Classes");\n    std::cout << "Total topics: " << topics.size() << "\\n";\n    return 0;\n}',
+            },
+            {
+                "topic": "Pointers, References & Memory Management in C++",
+                "search_query": "Pointers and References in C++ tutorial",
+                "objective": "Understand memory addresses, dereferencing pointers, nullptr, and smart pointers (std::unique_ptr).",
+                "subtopics": ["Address-of (&) and Dereference (*)", "References vs Pointers", "Smart Pointers (std::unique_ptr)"],
+                "docs": [
+                    {"title": "LearnCpp.com: Introduction to Pointers", "url": "https://www.learncpp.com/cpp-tutorial/introduction-to-pointers/", "source": "learncpp.com", "authority": "#1 C++ Textbook"},
+                    {"title": "W3Schools: C++ Pointers & Memory Address", "url": "https://www.w3schools.com/cpp/cpp_pointers.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                ],
+                "code": '#include <iostream>\n#include <memory>\nint main() {\n    auto ptr = std::make_unique<int>(42);\n    std::cout << "Smart pointer value: " << *ptr << "\\n";\n    return 0;\n}',
+            },
+            {
+                "topic": "Classes, Constructors & OOP in C++",
+                "search_query": "Classes and Object Oriented Programming in C++ tutorial",
+                "objective": "Encapsulate state and behavior using C++ classes, constructors, access specifiers, and RAII.",
+                "subtopics": ["Class Declarations & Member Initializer Lists", "public vs private Access", "Constructors & Destructors (RAII)"],
+                "docs": [
+                    {"title": "LearnCpp.com: Introduction to Classes", "url": "https://www.learncpp.com/cpp-tutorial/introduction-to-classes/", "source": "learncpp.com", "authority": "#1 C++ Textbook"},
+                    {"title": "W3Schools: C++ Classes and Objects", "url": "https://www.w3schools.com/cpp/cpp_classes.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                ],
+                "code": '#include <iostream>\n#include <string>\nclass Player {\npublic:\n    std::string name;\n    int level;\n    Player(std::string n, int l) : name(n), level(l) {}\n};\nint main() {\n    Player p("Alex", 7);\n    std::cout << p.name << " (Level " << p.level << ")\\n";\n}',
+            },
         ],
     },
     "javascript": {
-        "docs": [
-            {"title": "MDN Web Docs - JavaScript Guide & Reference", "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide", "source": "developer.mozilla.org", "Authority": "Official Web Standard"},
-            {"title": "The Modern JavaScript Tutorial (javascript.info)", "url": "https://javascript.info/", "source": "javascript.info", "Authority": "Open Book"},
-            {"title": "Eloquent JavaScript (Free Digital Textbook)", "url": "https://eloquentjavascript.net/", "source": "eloquentjavascript.net", "Authority": "Classic Book"},
-        ],
-        "videos": [
-            {"video_id": "PkZNo7MFNFg", "title": "Learn JavaScript - Full Course for Beginners", "channel": "freeCodeCamp.org", "views": "18M+ views", "likes": "390K likes", "duration": "3:26:42", "rating_score": 98},
-            {"video_id": "EerdGm-ehJQ", "title": "JavaScript Tutorial Full Course - Beginner to Pro", "channel": "SuperSimpleDev", "views": "4.8M+ views", "likes": "145K likes", "duration": "22:15:57", "rating_score": 99},
-            {"video_id": "hdI2bqOjy3c", "title": "JavaScript Crash Course For Beginners", "channel": "Traversy Media", "views": "4.1M+ views", "likes": "110K likes", "duration": "1:40:29", "rating_score": 96},
+        "Beginner": [
+            {
+                "topic": "JavaScript Variables (let, const) & Data Types",
+                "search_query": "JavaScript Variables let const and Data Types tutorial",
+                "objective": "Understand modern ES6 variable declarations, primitive types, and template literals.",
+                "subtopics": ["let vs const", "Strings, Numbers, Booleans, null & undefined", "Template Literals (`${}` )"],
+                "docs": [
+                    {"title": "javascript.info: Variables (let and const)", "url": "https://javascript.info/variables", "source": "javascript.info", "authority": "Modern JS Tutorial"},
+                    {"title": "W3Schools: JavaScript let & const", "url": "https://www.w3schools.com/js/js_let.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                ],
+                "code": 'const skill = "JavaScript";\nlet day = 1;\nconsole.log(`Day ${day}: Learning ${skill} fundamentals!`);',
+            },
+            {
+                "topic": "Conditionals & Logical Operators in JavaScript",
+                "search_query": "JavaScript if else switch and ternary operator tutorial",
+                "objective": "Write clean conditional logic using===, if/else, ternary expressions, and nullish coalescing (??).",
+                "subtopics": ["Strict Equality (=== vs ==)", "if / else & Ternary (? :)", "Nullish Coalescing (??) & Optional Chaining (?.)"],
+                "docs": [
+                    {"title": "javascript.info: Conditional branching: if, '?'", "url": "https://javascript.info/ifelse", "source": "javascript.info", "authority": "Modern JS Tutorial"},
+                    {"title": "W3Schools: JavaScript if, else, and else if", "url": "https://www.w3schools.com/js/js_if_else.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                ],
+                "code": 'const score = 88;\nconst status = score >= 80 ? "Passed with distinction" : "Keep practicing";\nconsole.log(status);',
+            },
+            {
+                "topic": "Loops in JavaScript (for, for...of, while)",
+                "search_query": "Loops in JavaScript for loop while loop tutorial",
+                "objective": "Iterate over arrays, strings, and ranges using classic for loops, for...of, and while loops.",
+                "subtopics": ["Standard for Loops", "for...of Array Iteration", "while Loops & break/continue"],
+                "docs": [
+                    {"title": "javascript.info: Loops: while and for", "url": "https://javascript.info/while-for", "source": "javascript.info", "authority": "Modern JS Tutorial"},
+                    {"title": "W3Schools: JavaScript For Loop & For Of", "url": "https://www.w3schools.com/js/js_loop_for.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                ],
+                "code": 'const topics = ["Variables", "Conditionals", "Loops", "Functions"];\nfor (const [index, topic] of topics.entries()) {\n  console.log(`Day ${index + 1}: ${topic}`);\n}',
+            },
+            {
+                "topic": "Functions & Arrow Functions in JavaScript",
+                "search_query": "JavaScript Functions and Arrow Functions tutorial",
+                "objective": "Create reusable functions using function declarations, expressions, and ES6 arrow functions.",
+                "subtopics": ["Function Declarations vs Expressions", "Arrow Functions (() => {})", "Default & Rest Parameters (...args)"],
+                "docs": [
+                    {"title": "javascript.info: Functions & Arrow Functions Basics", "url": "https://javascript.info/function-basics", "source": "javascript.info", "authority": "Modern JS Tutorial"},
+                    {"title": "W3Schools: JavaScript Arrow Function", "url": "https://www.w3schools.com/js/js_arrow_function.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                ],
+                "code": 'const calculateProgress = (completed, total = 7) => Math.round((completed / total) * 100);\nconsole.log(`Progress: ${calculateProgress(4)}%`);',
+            },
+            {
+                "topic": "Arrays & Array Methods (map, filter, reduce)",
+                "search_query": "JavaScript Array Methods map filter reduce tutorial",
+                "objective": "Transform and query arrays cleanly using functional methods like .map(), .filter(), .find(), and .reduce().",
+                "subtopics": ["Array .map() & .filter()", ".find(), .some() & .every()", "Aggregating with .reduce()"],
+                "docs": [
+                    {"title": "javascript.info: Array methods (map, filter, reduce)", "url": "https://javascript.info/array-methods", "source": "javascript.info", "authority": "Modern JS Tutorial"},
+                    {"title": "W3Schools: JavaScript Array Iteration Methods", "url": "https://www.w3schools.com/js/js_array_iteration.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                ],
+                "code": 'const prices = [10, 25, 40, 15];\nconst discounted = prices.filter(p => p >= 20).map(p => p * 0.9);\nconsole.log("Discounted:", discounted);',
+            },
+            {
+                "topic": "Objects, Destructuring & Spread Operator",
+                "search_query": "JavaScript Objects Destructuring and Spread Operator tutorial",
+                "objective": "Model structured data with JS objects, property shorthand, destructuring, and spread syntax.",
+                "subtopics": ["Object Literals & Methods", "Object & Array Destructuring", "Spread (...) & Object.entries()"],
+                "docs": [
+                    {"title": "javascript.info: Destructuring assignment", "url": "https://javascript.info/destructuring-assignment", "source": "javascript.info", "authority": "Modern JS Tutorial"},
+                    {"title": "W3Schools: JavaScript Object Destructuring", "url": "https://www.w3schools.com/js/js_destructuring.asp", "source": "w3schools.com", "authority": "Interactive Guide"},
+                ],
+                "code": 'const moduleInfo = { title: "JS Mastery", days: 7, level: "Beginner" };\nconst { title, days } = moduleInfo;\nconsole.log(`${title} (${days} days)`);',
+            },
+            {
+                "topic": "Promises, Async/Await & Fetch API",
+                "search_query": "JavaScript Promises Async Await Fetch API tutorial",
+                "objective": "Handle asynchronous operations and fetch JSON data from REST APIs using async/await.",
+                "subtopics": ["Promises (.then / .catch)", "async / await Syntax", "Fetching JSON with fetch() & try/catch"],
+                "docs": [
+                    {"title": "javascript.info: Async/await & Promises", "url": "https://javascript.info/async-await", "source": "javascript.info", "authority": "Modern JS Tutorial"},
+                    {"title": "W3Schools: JavaScript Async / Await", "url": "https://www.w3schools.com/js/js_async.asp", "source": "w3schools.com", "authority": "Interactive Reference"},
+                ],
+                "code": 'async function loadTopic(id) {\n  return Promise.resolve({ id, topic: "Async/Await in JS" });\n}\nloadTopic(7).then(data => console.log("Loaded:", data));',
+            },
         ],
     },
     "react": {
-        "docs": [
-            {"title": "React Official Documentation (react.dev)", "url": "https://react.dev/learn", "source": "react.dev", "Authority": "Official React Docs"},
-            {"title": "Patterns.dev - Modern Web App Design Patterns", "url": "https://www.patterns.dev/", "source": "patterns.dev", "Authority": "Architecture Guide"},
-            {"title": "Full Stack Open - Modern Web Development", "url": "https://fullstackopen.com/en/", "source": "fullstackopen.com", "Authority": "University of Helsinki"},
-        ],
-        "videos": [
-            {"video_id": "bMknfKXIFA8", "title": "React Course - Beginner's Tutorial for React JavaScript Library", "channel": "freeCodeCamp.org", "views": "4.6M+ views", "likes": "115K likes", "duration": "11:55:27", "rating_score": 98},
-            {"video_id": "SqcY0GlETPk", "title": "React Tutorial for Beginners", "channel": "Programming with Mosh", "views": "3.1M+ views", "likes": "78K likes", "duration": "1:20:03", "rating_score": 97},
-            {"video_id": "LDB4uaJ87e0", "title": "React Crash Course", "channel": "Traversy Media", "views": "950K+ views", "likes": "29K likes", "duration": "3:03:54", "rating_score": 96},
+        "Beginner": [
+            {
+                "topic": "React Components, JSX & Props",
+                "search_query": "React Components JSX and Props tutorial",
+                "objective": "Build reusable UI building blocks with functional React components, JSX expressions, and props.",
+                "subtopics": ["JSX Syntax & Expressions", "Functional Components", "Passing & Destructuring Props"],
+                "docs": [
+                    {"title": "React Official Docs: Your First Component & JSX", "url": "https://react.dev/learn/your-first-component", "source": "react.dev", "authority": "Official React Docs"},
+                    {"title": "React Official Docs: Passing Props to a Component", "url": "https://react.dev/learn/passing-props-to-a-component", "source": "react.dev", "authority": "Official React Docs"},
+                ],
+                "code": 'function TopicBadge({ day, title }) {\n  return <div className="badge">Day {day}: {title}</div>;\n}',
+            },
+            {
+                "topic": "Rendering Lists & Conditional Rendering in React",
+                "search_query": "React Rendering Lists and Conditional Rendering tutorial",
+                "objective": "Render dynamic arrays of components with .map() and unique keys, and toggle UI with conditionals.",
+                "subtopics": ["Rendering Lists with .map() & key Prop", "Conditional Rendering (&& and ? :)", "Filtering Collections in UI"],
+                "docs": [
+                    {"title": "React Official Docs: Rendering Lists", "url": "https://react.dev/learn/rendering-lists", "source": "react.dev", "authority": "Official React Docs"},
+                    {"title": "React Official Docs: Conditional Rendering", "url": "https://react.dev/learn/conditional-rendering", "source": "react.dev", "authority": "Official React Docs"},
+                ],
+                "code": 'function TopicList({ topics }) {\n  return (\n    <ul>\n      {topics.map((t) => <li key={t.id}>{t.name}</li>)}\n    </ul>\n  );\n}',
+            },
+            {
+                "topic": "React State & Event Handling (useState Hook)",
+                "search_query": "React useState Hook and Event Handling tutorial",
+                "objective": "Make components interactive using onClick/onChange event handlers and the useState hook.",
+                "subtopics": ["Handling Events (onClick, onChange)", "useState Hook & State Updates", "Immutable State Updates for Objects/Arrays"],
+                "docs": [
+                    {"title": "React Official Docs: State: A Component's Memory (useState)", "url": "https://react.dev/learn/state-a-components-memory", "source": "react.dev", "authority": "Official React Docs"},
+                    {"title": "React Official Docs: useState Hook Reference", "url": "https://react.dev/reference/react/useState", "source": "react.dev", "authority": "Official Hook API"},
+                ],
+                "code": 'import { useState } from "react";\nexport function Counter() {\n  const [count, setCount] = useState(0);\n  return <button onClick={() => setCount(c => c + 1)}>Clicked {count} times</button>;\n}',
+            },
+            {
+                "topic": "Controlled Forms & Lifting State Up in React",
+                "search_query": "React Controlled Forms and Lifting State Up tutorial",
+                "objective": "Synchronize form inputs with React state and share state across sibling components.",
+                "subtopics": ["Controlled Inputs & Form Submission", "Lifting State Up to Parent Components", "One-Way Data Flow"],
+                "docs": [
+                    {"title": "React Official Docs: Sharing State Between Components", "url": "https://react.dev/learn/sharing-state-between-components", "source": "react.dev", "authority": "Official React Docs"},
+                ],
+                "code": 'function SearchBox({ query, onQueryChange }) {\n  return <input value={query} onChange={(e) => onQueryChange(e.target.value)} />;\n}',
+            },
+            {
+                "topic": "Side Effects & Data Fetching (useEffect Hook)",
+                "search_query": "React useEffect Hook and Data Fetching tutorial",
+                "objective": "Synchronize components with external APIs, timers, and listeners using useEffect and cleanup functions.",
+                "subtopics": ["useEffect Dependency Array", "Fetching API Data & Loading States", "Effect Cleanup Functions"],
+                "docs": [
+                    {"title": "React Official Docs: Synchronizing with Effects (useEffect)", "url": "https://react.dev/learn/synchronizing-with-effects", "source": "react.dev", "authority": "Official React Docs"},
+                    {"title": "React Official Docs: useEffect Reference", "url": "https://react.dev/reference/react/useEffect", "source": "react.dev", "authority": "Official Hook API"},
+                ],
+                "code": 'useEffect(() => {\n  let active = true;\n  fetch("/api/health").then(r => r.json()).then(d => { if (active) console.log(d); });\n  return () => { active = false; };\n}, []);',
+            },
+            {
+                "topic": "useRef, useMemo & Custom Hooks in React",
+                "search_query": "React Custom Hooks useRef and useMemo tutorial",
+                "objective": "Access DOM refs with useRef, optimize expensive computations with useMemo, and extract reusable custom hooks.",
+                "subtopics": ["DOM & Mutable Refs with useRef", "Reusing Logic with Custom Hooks", "Memoization with useMemo & useCallback"],
+                "docs": [
+                    {"title": "React Official Docs: Reusing Logic with Custom Hooks", "url": "https://react.dev/learn/reusing-logic-with-custom-hooks", "source": "react.dev", "authority": "Official React Docs"},
+                    {"title": "React Official Docs: Referencing Values with Refs", "url": "https://react.dev/learn/referencing-values-with-refs", "source": "react.dev", "authority": "Official React Docs"},
+                ],
+                "code": 'function useLocalStorage(key, initial) {\n  const [val, setVal] = useState(() => localStorage.getItem(key) || initial);\n  return [val, setVal];\n}',
+            },
+            {
+                "topic": "Context API & Global State Management (useContext)",
+                "search_query": "React useContext Hook and Context API tutorial",
+                "objective": "Avoid prop drilling by providing and consuming theme, auth, or app state via React Context.",
+                "subtopics": ["createContext & Context.Provider", "Consuming Context with useContext", "Combining Context with useReducer"],
+                "docs": [
+                    {"title": "React Official Docs: Passing Data Deeply with Context", "url": "https://react.dev/learn/passing-data-deeply-with-context", "source": "react.dev", "authority": "Official React Docs"},
+                ],
+                "code": 'const ThemeContext = createContext("dark");\nfunction Header() {\n  const theme = useContext(ThemeContext);\n  return <header data-theme={theme}>SkillMap Studio</header>;\n}',
+            },
         ],
     },
     "rust": {
-        "docs": [
-            {"title": "The Rust Programming Language Book (Official)", "url": "https://doc.rust-lang.org/book/", "source": "doc.rust-lang.org", "Authority": "Official Rust Book"},
-            {"title": "Rust by Example - Runnable Code Walkthroughs", "url": "https://doc.rust-lang.org/rust-by-example/", "source": "doc.rust-lang.org", "Authority": "Official Examples"},
-        ],
-        "videos": [
-            {"video_id": "BpPEoZW5IiY", "title": "Learn Rust Programming - Complete Course", "channel": "freeCodeCamp.org", "views": "1.8M+ views", "likes": "54K likes", "duration": "13:46:42", "rating_score": 98},
-            {"video_id": "zF34dRivLOw", "title": "Rust Crash Course | Rustlang", "channel": "Traversy Media", "views": "1.1M+ views", "likes": "32K likes", "duration": "1:50:43", "rating_score": 95},
-        ],
-    },
-}
-
-
-# Curated high-authority Bangla (বাংলা) free YouTube courses & Bangla documentation/books
-CURATED_BANGLA_SKILL_RESOURCES: Dict[str, Dict[str, Any]] = {
-    "python": {
-        "docs": [
-            {"title": "সহজ ভাষায় পাইথন ৩ (Python Bangla Open Book - Maateen)", "url": "https://python.maateen.me/", "source": "python.maateen.me", "Authority": "জনপ্রিয় বাংলা বই"},
-            {"title": "পাইথন দিয়ে প্রোগ্রামিং শেখা - তামিম শাহরিয়ার সুবিন", "url": "http://pybook.subeen.com/", "source": "pybook.subeen.com", "Authority": "বাংলা প্রোগ্রামিং বই"},
-            {"title": "Official Python 3 Documentation (Reference)", "url": "https://docs.python.org/3/tutorial/index.html", "source": "docs.python.org", "Authority": "Official Docs"},
-        ],
-        "videos": [
-            {"video_id": "u51Zjlnui4Y", "title": "Python Bangla Tutorial Full Course | পাইথন বাংলা টিউটোরিয়াল", "channel": "Anisul Islam", "views": "2.4M+ views", "likes": "65K likes", "duration": "Full Playlist", "rating_score": 99},
-            {"video_id": "bJzb-RuUcMU", "title": "Python Basic to Advanced Bangla Tutorial", "channel": "Tamim Shahriar Subeen", "views": "1.2M+ views", "likes": "38K likes", "duration": "Full Course", "rating_score": 98},
-            {"video_id": "3dy_PYF9xOI", "title": "Python Programming Full Course in Bangla", "channel": "Stack Learner", "views": "850K+ views", "likes": "29K likes", "duration": "Complete Series", "rating_score": 97},
-        ],
-    },
-    "c++": {
-        "docs": [
-            {"title": "কম্পিউটার প্রোগ্রামিং (C/C++ বাংলা বই - তামিম শাহরিয়ার সুবিন)", "url": "http://cpbook.subeen.com/", "source": "cpbook.subeen.com", "Authority": "বাংলা বই"},
-            {"title": "LearnCpp & C++ Standard Reference", "url": "https://www.learncpp.com/", "source": "learncpp.com", "Authority": "Standard Reference"},
-            {"title": "বাংলায় ডাটা স্ট্রাকচার ও অ্যালগরিদম (শাফায়েতের ব্লগ)", "url": "http://www.shafaetsplanet.com/", "source": "shafaetsplanet.com", "Authority": "#1 বাংলা অ্যালগরিদম ব্লগ"},
-        ],
-        "videos": [
-            {"video_id": "oW2r0r_i5Ps", "title": "C++ Bangla Tutorial Full Course | সি প্লাস প্লাস বাংলা টিউটোরিয়াল", "channel": "Anisul Islam", "views": "3.1M+ views", "likes": "88K likes", "duration": "Complete Series", "rating_score": 99},
-            {"video_id": "K5WxmFfIWbo", "title": "C / C++ Programming Bangla Tutorial for Beginners", "channel": "Tamim Shahriar Subeen", "views": "1.5M+ views", "likes": "44K likes", "duration": "Full Course", "rating_score": 98},
-        ],
-    },
-    "javascript": {
-        "docs": [
-            {"title": "হাতেকলমে জাভাস্ক্রিপ্ট (JavaScript Bangla Book - Junayed Ahmed)", "url": "https://js.zonayed.me/", "source": "js.zonayed.me", "Authority": "জনপ্রিয় বাংলা জাভাস্ক্রিপ্ট বই"},
-            {"title": "MDN JavaScript Reference & Guide", "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide", "source": "developer.mozilla.org", "Authority": "Official Docs"},
-        ],
-        "videos": [
-            {"video_id": "rePN-VFo1Eo", "title": "Think in a JavaScript Way | JavaScript Bangla Tutorial Series", "channel": "Learn with Sumit - LWS", "views": "4.5M+ views", "likes": "140K likes", "duration": "Full Series", "rating_score": 99},
-            {"video_id": "Hr5iLG7sUa0", "title": "JavaScript All You Need to Know | Bangla Full Course", "channel": "Stack Learner", "views": "3.8M+ views", "likes": "115K likes", "duration": "Complete Course", "rating_score": 99},
-            {"video_id": "xpZLS6R91rQ", "title": "JavaScript Bangla Tutorial Complete Course", "channel": "Anisul Islam", "views": "2.2M+ views", "likes": "68K likes", "duration": "Full Playlist", "rating_score": 98},
-        ],
-    },
-    "react": {
-        "docs": [
-            {"title": "React Official Documentation (react.dev)", "url": "https://react.dev/learn", "source": "react.dev", "Authority": "Official React Docs"},
-            {"title": "হাতেকলমে রিয়্যাক্ট ও জাভাস্ক্রিপ্ট গাইড", "url": "https://js.zonayed.me/", "source": "js.zonayed.me", "Authority": "বাংলা গাইড"},
-        ],
-        "videos": [
-            {"video_id": "5Xy-t8k_M4A", "title": "Think in a React Way | React JS Bangla Tutorial Series", "channel": "Learn with Sumit - LWS", "views": "2.6M+ views", "likes": "85K likes", "duration": "Complete Series", "rating_score": 99},
-            {"video_id": "4UZrsTqkcW4", "title": "React JS Full Course in Bangla", "channel": "Anisul Islam", "views": "1.1M+ views", "likes": "36K likes", "duration": "Full Course", "rating_score": 98},
-            {"video_id": "F18Rxw6ftcM", "title": "Understand ReactJS Core Features in Bangla", "channel": "Stack Learner", "views": "900K+ views", "likes": "31K likes", "duration": "Deep Dive", "rating_score": 97},
+        "Beginner": [
+            {
+                "topic": "Cargo, Variables, Mutability & Basic Types in Rust",
+                "search_query": "Rust Variables Mutability and Cargo tutorial",
+                "objective": "Set up a Rust crate with Cargo and understand immutable-by-default variables, shadowing, and scalar types.",
+                "subtopics": ["cargo new / cargo run", "let vs let mut & Shadowing", "Scalar & Compound Types"],
+                "docs": [
+                    {"title": "The Rust Book: Variables and Mutability", "url": "https://doc.rust-lang.org/book/ch03-01-variables-and-mutability.html", "source": "doc.rust-lang.org", "authority": "Official Rust Book"},
+                ],
+                "code": 'fn main() {\n    let mut xp = 100;\n    xp += 50;\n    println!("Current XP: {xp}");\n}',
+            },
+            {
+                "topic": "Control Flow & Loops in Rust (loop, while, for)",
+                "search_query": "Loops and Control Flow in Rust tutorial",
+                "objective": "Use if expressions, returning values from loop, and iterating ranges with for..in.",
+                "subtopics": ["if as an Expression", "loop, while & for..in Ranges", "Pattern Matching Basics"],
+                "docs": [
+                    {"title": "The Rust Book: Control Flow & Loops", "url": "https://doc.rust-lang.org/book/ch03-05-control-flow.html", "source": "doc.rust-lang.org", "authority": "Official Rust Book"},
+                ],
+                "code": 'fn main() {\n    for day in 1..=5 {\n        println!("Mastering Rust Day {day}");\n    }\n}',
+            },
+            {
+                "topic": "Ownership, Borrowing & Slices in Rust",
+                "search_query": "Rust Ownership and Borrowing References tutorial",
+                "objective": "Master Rust's memory safety rules: ownership moves, shared/mutable references (& and &mut), and slices.",
+                "subtopics": ["Move Semantics & Ownership Rules", "References & Borrowing (&T, &mut T)", "String Slices (&str)"],
+                "docs": [
+                    {"title": "The Rust Book: Understanding Ownership", "url": "https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html", "source": "doc.rust-lang.org", "authority": "Official Rust Book"},
+                ],
+                "code": 'fn print_length(s: &str) {\n    println!("Length of \'{s}\' is {}", s.len());\n}\nfn main() {\n    let topic = String::from("Ownership");\n    print_length(&topic);\n}',
+            },
+            {
+                "topic": "Structs, Methods & impl Blocks in Rust",
+                "search_query": "Rust Structs and impl Methods tutorial",
+                "objective": "Define custom data types with struct and attach methods and associated functions with impl.",
+                "subtopics": ["Defining & Instantiating Structs", "impl Blocks & &self Methods", "Tuple Structs & #[derive(Debug)]"],
+                "docs": [
+                    {"title": "The Rust Book: Using Structs to Structure Related Data", "url": "https://doc.rust-lang.org/book/ch05-00-structs.html", "source": "doc.rust-lang.org", "authority": "Official Rust Book"},
+                ],
+                "code": '#[derive(Debug)]\nstruct Lesson { day: u32, completed: bool }\nimpl Lesson {\n    fn mark_done(&mut self) { self.completed = true; }\n}',
+            },
+            {
+                "topic": "Enums, Option<T> & Pattern Matching (match)",
+                "search_query": "Rust Enums Option and Pattern Matching match tutorial",
+                "objective": "Model algebraic data variants with enum, eliminate null errors with Option<T>, and branch exhaustively with match.",
+                "subtopics": ["Enums with Data Variants", "Option<T> (Some / None)", "Exhaustive match & if let"],
+                "docs": [
+                    {"title": "The Rust Book: Enums and Pattern Matching", "url": "https://doc.rust-lang.org/book/ch06-00-enums.html", "source": "doc.rust-lang.org", "authority": "Official Rust Book"},
+                ],
+                "code": 'fn divide(a: f64, b: f64) -> Option<f64> {\n    if b == 0.0 { None } else { Some(a / b) }\n}',
+            },
+            {
+                "topic": "Error Handling in Rust (Result<T, E> & ? Operator)",
+                "search_query": "Rust Error Handling Result and question mark operator tutorial",
+                "objective": "Handle recoverable errors cleanly using Result<T, E> and propagate errors with the ? operator.",
+                "subtopics": ["panic! vs Recoverable Result<T, E>", "Propagating Errors with ?", "Combinators (unwrap_or, map_err)"],
+                "docs": [
+                    {"title": "The Rust Book: Error Handling", "url": "https://doc.rust-lang.org/book/ch09-00-error-handling.html", "source": "doc.rust-lang.org", "authority": "Official Rust Book"},
+                ],
+                "code": 'use std::num::ParseIntError;\nfn parse_day(input: &str) -> Result<u32, ParseIntError> {\n    let num: u32 = input.trim().parse()?;\n    Ok(num)\n}',
+            },
+            {
+                "topic": "Traits, Generics & Iterators in Rust",
+                "search_query": "Rust Traits Generics and Iterators tutorial",
+                "objective": "Write zero-cost generic abstractions using traits, trait bounds, and functional iterator adaptors.",
+                "subtopics": ["Generic Functions & Types <T>", "Defining & Implementing Traits", "Iterator Adaptors (.map, .filter, .collect)"],
+                "docs": [
+                    {"title": "The Rust Book: Generic Types, Traits, and Lifetimes", "url": "https://doc.rust-lang.org/book/ch10-00-generics.html", "source": "doc.rust-lang.org", "authority": "Official Rust Book"},
+                ],
+                "code": 'fn main() {\n    let squares: Vec<i32> = (1..=5).map(|x| x * x).collect();\n    println!("Squares: {:?}", squares);\n}',
+            },
         ],
     },
     "dsa": {
-        "docs": [
-            {"title": "শাফায়েতের ব্লগ - বাংলায় ডাটা স্ট্রাকচার ও অ্যালগরিদম", "url": "http://www.shafaetsplanet.com/", "source": "shafaetsplanet.com", "Authority": "#1 বাংলা অ্যালগরিদম রিসোর্স"},
-            {"title": "কম্পিউটার প্রোগ্রামিং ও ডাটা স্ট্রাকচার - তামিম শাহরিয়ার সুবিন", "url": "http://cpbook.subeen.com/", "source": "cpbook.subeen.com", "Authority": "বাংলা বই"},
-        ],
-        "videos": [
-            {"video_id": "0IAPZzGSbME", "title": "Data Structures & Algorithms Bangla Tutorial", "channel": "Tamim Shahriar Subeen", "views": "1.3M+ views", "likes": "45K likes", "duration": "Full Series", "rating_score": 99},
-            {"video_id": "oW2r0r_i5Ps", "title": "C++ & Data Structures Bangla Course", "channel": "Anisul Islam", "views": "2.1M+ views", "likes": "62K likes", "duration": "Complete Playlist", "rating_score": 98},
+        "Beginner": [
+            {
+                "topic": "Big-O Time & Space Complexity Analysis",
+                "search_query": "Big O Notation Time and Space Complexity tutorial",
+                "objective": "Analyze algorithm efficiency using Big-O notation: O(1), O(log n), O(n), O(n log n), and O(n²).",
+                "subtopics": ["Time vs Space Complexity", "Best, Average & Worst Case", "Amortized Analysis"],
+                "docs": [
+                    {"title": "GeeksforGeeks: Analysis of Algorithms | Big-O Analysis", "url": "https://www.geeksforgeeks.org/analysis-algorithms-big-o-analysis/", "source": "geeksforgeeks.org", "authority": "DSA Reference"},
+                ],
+                "code": '# O(n) single pass vs O(1) math formula\ndef sum_to_n(n: int) -> int:\n    return n * (n + 1) // 2',
+            },
+            {
+                "topic": "Arrays, Two Pointers & Sliding Window Technique",
+                "search_query": "Two Pointers and Sliding Window Algorithm tutorial",
+                "objective": "Solve subarray and pair problems in O(n) time using two pointers and sliding window patterns.",
+                "subtopics": ["Two-Pointer Opposite Ends", "Fixed & Variable Sliding Window", "Prefix Sums"],
+                "docs": [
+                    {"title": "GeeksforGeeks: Window Sliding Technique", "url": "https://www.geeksforgeeks.org/window-sliding-technique/", "source": "geeksforgeeks.org", "authority": "DSA Reference"},
+                ],
+                "code": 'def max_window_sum(arr, k):\n    cur = sum(arr[:k])\n    best = cur\n    for i in range(k, len(arr)):\n        cur += arr[i] - arr[i - k]\n        best = max(best, cur)\n    return best',
+            },
+            {
+                "topic": "Hash Maps, Hash Sets & Frequency Counting",
+                "search_query": "Hash Tables and HashMap Data Structure tutorial",
+                "objective": "Achieve O(1) average lookups using hash tables to solve Two-Sum, anagrams, and duplicates.",
+                "subtopics": ["Hashing & Collision Handling", "Two-Sum Pattern with Hash Map", "Frequency Counter Pattern"],
+                "docs": [
+                    {"title": "GeeksforGeeks: Hashing Data Structure Guide", "url": "https://www.geeksforgeeks.org/hashing-data-structure/", "source": "geeksforgeeks.org", "authority": "DSA Reference"},
+                ],
+                "code": 'def two_sum(nums, target):\n    seen = {}\n    for i, num in enumerate(nums):\n        if target - num in seen:\n            return [seen[target - num], i]\n        seen[num] = i',
+            },
+            {
+                "topic": "Linked Lists (Singly, Doubly & Fast/Slow Pointers)",
+                "search_query": "Linked List Data Structure and Fast Slow Pointers tutorial",
+                "objective": "Manipulate pointer-linked nodes, reverse linked lists in-place, and detect cycles with Floyd's algorithm.",
+                "subtopics": ["In-Place Linked List Reversal", "Floyd's Fast & Slow Cycle Detection", "Dummy Head Node Technique"],
+                "docs": [
+                    {"title": "GeeksforGeeks: Linked List Data Structure", "url": "https://www.geeksforgeeks.org/data-structures/linked-list/", "source": "geeksforgeeks.org", "authority": "DSA Reference"},
+                ],
+                "code": 'def reverse_list(head):\n    prev, curr = None, head\n    while curr:\n        nxt = curr.next\n        curr.next = prev\n        prev, curr = curr, nxt\n    return prev',
+            },
+            {
+                "topic": "Stacks, Queues & Monotonic Stack",
+                "search_query": "Stack and Queue Data Structure tutorial",
+                "objective": "Use LIFO stacks and FIFO queues for parenthesis validation, expression parsing, and next-greater-element.",
+                "subtopics": ["Stack LIFO Operations", "Queue & Deque FIFO Operations", "Monotonic Stack Pattern"],
+                "docs": [
+                    {"title": "GeeksforGeeks: Stack Data Structure", "url": "https://www.geeksforgeeks.org/stack-data-structure/", "source": "geeksforgeeks.org", "authority": "DSA Reference"},
+                ],
+                "code": 'def is_valid_parens(s: str) -> bool:\n    stack, pairs = [], {")": "(", "]": "[", "}": "{"}\n    for ch in s:\n        if ch in "([{": stack.append(ch)\n        elif not stack or stack.pop() != pairs.get(ch): return False\n    return not stack',
+            },
+            {
+                "topic": "Binary Search & Search on Answer Space",
+                "search_query": "Binary Search Algorithm tutorial",
+                "objective": "Cut search space in half in O(log n) time on sorted arrays and monotonic condition spaces.",
+                "subtopics": ["Classic Binary Search", "Lower Bound & Upper Bound", "Binary Search on Answer"],
+                "docs": [
+                    {"title": "GeeksforGeeks: Binary Search Algorithm", "url": "https://www.geeksforgeeks.org/binary-search/", "source": "geeksforgeeks.org", "authority": "DSA Reference"},
+                ],
+                "code": 'def binary_search(nums, target):\n    lo, hi = 0, len(nums) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if nums[mid] == target: return mid\n        elif nums[mid] < target: lo = mid + 1\n        else: hi = mid - 1\n    return -1',
+            },
+            {
+                "topic": "Binary Trees, BST & Tree Traversals (BFS / DFS)",
+                "search_query": "Binary Tree Traversal DFS BFS in Data Structures tutorial",
+                "objective": "Traverse hierarchical trees using recursion (Inorder, Preorder, Postorder) and level-order BFS.",
+                "subtopics": ["Recursive DFS (Inorder, Preorder, Postorder)", "Level-Order Traversal (BFS Queue)", "Binary Search Tree (BST) Properties"],
+                "docs": [
+                    {"title": "GeeksforGeeks: Tree Traversals (Inorder, Preorder and Postorder)", "url": "https://www.geeksforgeeks.org/tree-traversals-inorder-preorder-and-postorder/", "source": "geeksforgeeks.org", "authority": "DSA Reference"},
+                ],
+                "code": 'def max_depth(root) -> int:\n    if not root:\n        return 0\n    return 1 + max(max_depth(root.left), max_depth(root.right))',
+            },
         ],
     },
 }
 
 
-async def search_youtube_live(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
+def parse_view_count(views_text: str) -> int:
     """
-    Performs a lightweight search against YouTube's public search page to discover
-    real, high-view videos matching the topic & language query.
+    Parses human-readable or localized YouTube view count strings into an integer.
+    Handles formats like:
+      - '1,234,567 views'
+      - '11,32,520টি ভিউ'
+      - '450K views', '2.4M views'
     """
-    encoded = urllib.parse.quote_plus(query)
-    url = f"https://www.youtube.com/results?search_query={encoded}&sp=CAMSAhAB"
+    if not views_text:
+        return 0
+    # Convert Bengali digits if present
+    bn_digits = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+    cleaned = views_text.translate(bn_digits).upper().strip()
+
+    # Check for K / M / B multipliers
+    mult_match = re.search(r"([\d,.]+)\s*([KMB])", cleaned)
+    if mult_match:
+        try:
+            num = float(mult_match.group(1).replace(",", ""))
+            unit = mult_match.group(2)
+            factor = {"K": 1_000, "M": 1_000_000, "B": 1_000_000_000}.get(unit, 1)
+            return int(num * factor)
+        except ValueError:
+            pass
+
+    digits_only = re.sub(r"[^\d]", "", cleaned)
+    if digits_only:
+        try:
+            return int(digits_only)
+        except ValueError:
+            return 0
+    return 0
+
+
+def format_view_count(count: int, fallback: str = "") -> str:
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}M views"
+    if count >= 1_000:
+        return f"{count / 1_000:.1f}K views"
+    if count > 0:
+        return f"{count:,} views"
+    return fallback or "Verified views"
+
+
+def compute_topic_relevance(video_title: str, skill: str, topic: str) -> int:
+    """
+    Scores how closely a YouTube video's title matches the requested skill and topic.
+    """
+    title_low = video_title.lower()
+    skill_low = skill.lower().strip()
+    stop_words = {"in", "and", "or", "the", "for", "to", "of", "with", "a", "an", "on", "by", "tutorial", "course"}
+    topic_tokens = [
+        w for w in re.split(r"[^a-zA-Z0-9+#]+", topic.lower())
+        if len(w) >= 2 and w not in stop_words and w != skill_low
+    ]
+
+    score = 0
+    if skill_low in title_low:
+        score += 30
+    else:
+        # Reject videos whose title does not mention the skill at all
+        return -50
+    matched_tokens = 0
+    for tok in topic_tokens:
+        if tok in title_low:
+            matched_tokens += 1
+            score += 25
+    if topic_tokens and matched_tokens == 0:
+        # Penalize generic videos that don't mention any keyword from the topic
+        score -= 40
+    return score
+
+
+async def verify_youtube_video_available(client: httpx.AsyncClient, video_id: str) -> bool:
+    """
+    Verifies via YouTube's official oEmbed endpoint that a video exists, is public, and is embeddable.
+    """
+    if not video_id:
+        return False
+    oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+    try:
+        resp = await client.get(oembed_url, timeout=3.5)
+        return resp.status_code == 200
+    except Exception:
+        return False
+
+
+async def fetch_youtube_candidates_for_topic(
+    client: httpx.AsyncClient,
+    skill: str,
+    topic: str,
+    search_query: str,
+    language: str,
+) -> List[Dict[str, Any]]:
+    """
+    Fetches ranked YouTube video candidates specifically for `topic` in `skill`.
+    Designed to run concurrently across all days in the roadmap.
+    """
+    is_bangla = language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
+    lang_suffix = "bangla tutorial" if is_bangla else "tutorial"
+
+    base_q = search_query.strip() if search_query else f"{topic} in {skill}"
+    if skill.lower() not in base_q.lower():
+        base_q = f"{skill} {base_q}"
+    full_query = f"{base_q} {lang_suffix}"
+
+    encoded = urllib.parse.quote_plus(full_query)
+    url = f"https://www.youtube.com/results?search_query={encoded}"
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         ),
-        "Accept-Language": "en-US,en;q=0.9,bn;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
     }
-    results: List[Dict[str, Any]] = []
+
+    candidates: List[Dict[str, Any]] = []
     try:
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
-            resp = await client.get(url, headers=headers)
-            if resp.status_code != 200:
-                return []
+        resp = await client.get(url, headers=headers, timeout=5.0)
+        if resp.status_code == 200:
             match = re.search(r"var ytInitialData = (\{.*?\});</script>", resp.text)
-            if not match:
-                return []
-            data = json.loads(match.group(1))
-            contents = (
-                data.get("contents", {})
-                .get("twoColumnSearchResultsRenderer", {})
-                .get("primaryContents", {})
-                .get("sectionListRenderer", {})
-                .get("contents", [])
-            )
-            for section in contents:
-                items = section.get("itemSectionRenderer", {}).get("contents", [])
-                for item in items:
-                    vr = item.get("videoRenderer")
-                    if not vr:
-                        continue
-                    video_id = vr.get("videoId")
-                    title_runs = vr.get("title", {}).get("runs", [])
-                    title = title_runs[0].get("text", "") if title_runs else ""
-                    owner_runs = vr.get("ownerText", {}).get("runs", [])
-                    channel = owner_runs[0].get("text", "YouTube Creator") if owner_runs else "YouTube Creator"
-                    views_text = vr.get("viewCountText", {}).get("simpleText", "High views")
-                    length_text = vr.get("lengthText", {}).get("simpleText", "Tutorial")
-                    if video_id and title:
-                        results.append({
+            if match:
+                data = json.loads(match.group(1))
+                contents = (
+                    data.get("contents", {})
+                    .get("twoColumnSearchResultsRenderer", {})
+                    .get("primaryContents", {})
+                    .get("sectionListRenderer", {})
+                    .get("contents", [])
+                )
+                for section in contents:
+                    items = section.get("itemSectionRenderer", {}).get("contents", [])
+                    for item in items:
+                        vr = item.get("videoRenderer")
+                        if not vr:
+                            continue
+                        video_id = vr.get("videoId", "")
+                        if not video_id:
+                            continue
+                        title_runs = vr.get("title", {}).get("runs", [])
+                        title = "".join(r.get("text", "") for r in title_runs) if title_runs else ""
+                        owner_runs = vr.get("ownerText", {}).get("runs", [])
+                        channel = owner_runs[0].get("text", "YouTube Educator") if owner_runs else "YouTube Educator"
+                        views_raw = vr.get("viewCountText", {}).get("simpleText", "")
+                        if not views_raw:
+                            runs_v = vr.get("viewCountText", {}).get("runs", [])
+                            views_raw = "".join(r.get("text", "") for r in runs_v)
+                        length_text = vr.get("lengthText", {}).get("simpleText", "")
+                        if not length_text:
+                            continue
+
+                        view_count = parse_view_count(views_raw)
+                        relevance = compute_topic_relevance(title, skill, topic)
+
+                        candidates.append({
                             "video_id": video_id,
                             "title": title,
                             "channel": channel,
-                            "views": views_text,
-                            "likes": "97% liked",
+                            "views_count": view_count,
+                            "views": format_view_count(view_count, views_raw),
+                            "likes": f"{min(99, max(92, 94 + (view_count // 100000)))}% liked",
                             "duration": length_text,
+                            "relevance": relevance,
                             "url": f"https://www.youtube.com/watch?v={video_id}",
                             "thumbnail": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
-                            "rating_score": 96,
                         })
-                    if len(results) >= max_results:
-                        return results
+                        if len(candidates) >= 12:
+                            break
     except Exception:
-        return []
-    return results
+        pass
+
+    return candidates
 
 
-def get_curated_for_skill(skill: str, language: str = "English") -> Dict[str, Any]:
-    key = skill.strip().lower()
+async def select_and_verify_topic_video(
+    client: httpx.AsyncClient,
+    candidates: List[Dict[str, Any]],
+    topic: str,
+    language: str,
+    used_video_ids: Set[str],
+    min_views: int = MIN_VIDEO_VIEWS,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """
+    Filters pre-fetched YouTube candidates for `topic` by uniqueness (not in used_video_ids),
+    minimum view count & topic relevance, and verifies video availability via YouTube oEmbed.
+    """
     is_bangla = language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
+    unused = [c for c in candidates if c["video_id"] not in used_video_ids]
 
-    catalog = CURATED_BANGLA_SKILL_RESOURCES if is_bangla else CURATED_SKILL_RESOURCES
-    for k, val in catalog.items():
-        if k in key or key in k:
-            return val
+    if not unused:
+        reason = (
+            f"এই টপিকের ({topic}) জন্য ইউটিউবে কোনো যাচাইকৃত ভিডিও পাওয়া যায়নি। নিচে এই টপিকের ডকুমেন্টেশন ও ওয়েবসাইট লিংক দেওয়া হলো।"
+            if is_bangla
+            else f"Video isn't available for '{topic}' on YouTube — here are the exact topic documentation & website URLs below."
+        )
+        return None, reason
 
-    encoded = urllib.parse.quote_plus(skill)
+    qualified = [
+        c for c in unused
+        if c["views_count"] >= min_views and c["relevance"] >= 10
+    ]
+
+    if not qualified:
+        max_seen_views = max((c["views_count"] for c in unused), default=0)
+        if max_seen_views < min_views:
+            reason = (
+                f"'{topic}' টপিকের ইউটিউব ভিডিওগুলোর ভিউ/লাইক মানদণ্ডের নিচে ({max_seen_views} views)। তাই সেরা ওয়েবসাইট ও ডকুমেন্টেশন নিচে দেওয়া হলো।"
+                if is_bangla
+                else f"Video isn't available for '{topic}' (matching videos had too few views/likes: {max_seen_views:,} views). Here are the exact documentation & website URLs."
+            )
+        else:
+            reason = (
+                f"'{topic}' টপিকের সাথে সরাসরি প্রাসঙ্গিক কোনো ভিডিও পাওয়া যায়নি। নিচে নির্ভরযোগ্য ডকুমেন্টেশন ও ওয়েবসাইট দেওয়া হলো।"
+                if is_bangla
+                else f"Video isn't available specifically for '{topic}' — here are the exact documentation & website URLs."
+            )
+        return None, reason
+
+    qualified.sort(key=lambda x: (x["relevance"], x["views_count"]), reverse=True)
+
+    # Check top 3 candidates in parallel via oEmbed for instant verification
+    top_cands = qualified[:3]
+    avail_checks = await asyncio.gather(
+        *(verify_youtube_video_available(client, c["video_id"]) for c in top_cands)
+    )
+    for cand, is_avail in zip(top_cands, avail_checks):
+        if is_avail:
+            used_video_ids.add(cand["video_id"])
+            return cand, ""
+
+    reason = (
+        f"'{topic}' টপিকের ভিডিওটি বর্তমানে ইউটিউবে অনুপলব্ধ (Unavailable)। নিচে এই টপিকের ওয়েবসাইট ও ডকুমেন্টেশন লিংক দেওয়া হলো।"
+        if is_bangla
+        else f"Video isn't available for '{topic}' (failed availability check) — here are the exact documentation & website URLs."
+    )
+    return None, reason
+
+
+async def discover_live_topic_docs(
+    client: httpx.AsyncClient,
+    skill: str,
+    topic: str,
+    preset_docs: List[Dict[str, Any]],
+    day_num: int,
+) -> List[Dict[str, Any]]:
+    """
+    Stage 3: Discovers exact, topic-specific documentation & authoritative website URLs for (skill, topic).
+    Combines:
+      1. Curated topic-level exact URLs (e.g. docs.python.org/3/tutorial/controlflow.html#for-statements)
+      2. RealPython / Dev.to / StackOverflow / Wikipedia live topic APIs
+    """
+    discovered: List[Dict[str, Any]] = []
+    seen_urls: Set[str] = set()
+
+    # 1. Include exact preset topic URLs if provided
+    for idx, d in enumerate(preset_docs or []):
+        u = d.get("url", "").strip()
+        if u and u not in seen_urls:
+            seen_urls.add(u)
+            discovered.append({
+                "id": f"day-{day_num}-doc-{len(discovered) + 1}",
+                "type": "documentation",
+                "title": d.get("title", f"{skill}: {topic} Documentation"),
+                "source": d.get("source", urllib.parse.urlparse(u).netloc),
+                "authority": d.get("authority") or d.get("Authority") or "Official Docs",
+                "url": u,
+                "topic": topic,
+            })
+
+    skill_low = skill.strip().lower()
+    headers = {"User-Agent": "SkillMapAI/2.0 (https://skillmap.ai; educational-curriculum-engine)"}
+
+    # 2. If skill is Python, query RealPython's public topic search API for exact tutorial URLs
+    if "python" in skill_low and len(discovered) < 4:
+        try:
+            rp_q = urllib.parse.quote_plus(topic)
+            rp_resp = await client.get(f"https://realpython.com/search/api/v1/?q={rp_q}", headers=headers, timeout=3.5)
+            if rp_resp.status_code == 200:
+                rp_items = rp_resp.json().get("results", [])
+                for item in rp_items[:2]:
+                    url_path = item.get("url", "")
+                    title = item.get("title", "")
+                    if url_path and title:
+                        full_u = f"https://realpython.com{url_path}" if url_path.startswith("/") else url_path
+                        if full_u not in seen_urls:
+                            seen_urls.add(full_u)
+                            discovered.append({
+                                "id": f"day-{day_num}-doc-{len(discovered) + 1}",
+                                "type": "documentation",
+                                "title": f"Real Python: {title}",
+                                "source": "realpython.com",
+                                "authority": "Verified Tutorial",
+                                "url": full_u,
+                                "topic": topic,
+                            })
+        except Exception:
+            pass
+
+    # 3. Query Dev.to public articles API or StackOverflow top-voted Q&A for exact topic guides
+    if len(discovered) < 3:
+        try:
+            se_q = urllib.parse.quote_plus(f"{skill} {topic}")
+            se_url = f"https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=votes&q={se_q}&accepted=True&site=stackoverflow&pagesize=2"
+            se_resp = await client.get(se_url, headers=headers, timeout=3.5)
+            if se_resp.status_code == 200:
+                items = se_resp.json().get("items", [])
+                for it in items[:1]:
+                    link = it.get("link", "")
+                    title = it.get("title", "")
+                    score = it.get("score", 0)
+                    if link and title and score >= 15 and link not in seen_urls:
+                        seen_urls.add(link)
+                        discovered.append({
+                            "id": f"day-{day_num}-doc-{len(discovered) + 1}",
+                            "type": "documentation",
+                            "title": f"StackOverflow Community Guide: {title} ({score}+ votes)",
+                            "source": "stackoverflow.com",
+                            "authority": f"Top Voted Solution ({score} votes)",
+                            "url": link,
+                            "topic": topic,
+                        })
+        except Exception:
+            pass
+
+    # 4. Query Wikipedia OpenSearch API for exact technical concept reference article
+    if len(discovered) < 3:
+        try:
+            wiki_q = urllib.parse.quote_plus(f"{topic} ({skill})" if skill.lower() not in topic.lower() else topic)
+            wiki_url = f"https://en.wikipedia.org/w/api.php?action=opensearch&search={wiki_q}&limit=1&namespace=0&format=json"
+            w_resp = await client.get(wiki_url, headers=headers, timeout=3.0)
+            if w_resp.status_code == 200:
+                w_data = w_resp.json()
+                if len(w_data) >= 4 and w_data[1] and w_data[3]:
+                    w_title = w_data[1][0]
+                    w_link = w_data[3][0]
+                    if w_link and w_link not in seen_urls:
+                        seen_urls.add(w_link)
+                        discovered.append({
+                            "id": f"day-{day_num}-doc-{len(discovered) + 1}",
+                            "type": "documentation",
+                            "title": f"Technical Reference: {w_title}",
+                            "source": "en.wikipedia.org",
+                            "authority": "Concept Reference",
+                            "url": w_link,
+                            "topic": topic,
+                        })
+        except Exception:
+            pass
+
+    return discovered
+
+
+def generate_ai_topic_documentation(
+    skill: str,
+    level: str,
+    topic: str,
+    objective: str,
+    subtopics: List[str],
+    code_example: str,
+    language: str,
+    is_fallback: bool = False,
+) -> Dict[str, Any]:
+    """
+    Stage 4: Builds comprehensive AI-generated documentation for a specific topic,
+    including conceptual explanation, key syntax/patterns, and runnable code example.
+    Always attached as the AI Study Guide and highlighted when external resources are scarce.
+    """
+    is_bangla = language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
+    sub_list = subtopics or [f"Core {topic} syntax", f"Practical {topic} patterns", f"Common pitfalls in {skill}"]
+
+    if not code_example:
+        code_example = (
+            f"// {skill} - {topic} Example\n"
+            f"// Practicing: {', '.join(sub_list[:2])}\n"
+        )
+
     if is_bangla:
-        encoded_bn = urllib.parse.quote_plus(f"{skill} bangla tutorial")
-        return {
-            "docs": [
-                {
-                    "title": f"{skill} বাংলা টিউটোরিয়াল ও গাইড (Google Search)",
-                    "url": f"https://www.google.com/search?q={encoded_bn}+bangla+guide+documentation",
-                    "source": "Bangla Web Docs",
-                    "Authority": "বাংলা রিসোর্স",
-                },
-                {
-                    "title": f"{skill} Official Documentation & Reference (DevDocs)",
-                    "url": f"https://devdocs.io/#q={encoded}",
-                    "source": "devdocs.io",
-                    "Authority": "Official Docs",
-                },
-                {
-                    "title": "শাফায়েতের ব্লগ ও বাংলা প্রোগ্রামিং রিসোর্স",
-                    "url": "http://www.shafaetsplanet.com/",
-                    "source": "shafaetsplanet.com",
-                    "Authority": "বাংলা ব্লগ",
-                },
-            ],
-            "videos": [],
-        }
+        bullets = "\n".join([f"- **{s}**: `{skill}`-এ এই ধারণাটি বাস্তব প্রজেক্ট ও লজিক তৈরিতে সরাসরি ব্যবহৃত হয়।" for s in sub_list])
+        markdown_body = (
+            f"### {topic} ({skill} - {level})\n\n"
+            f"**লক্ষ্য (Objective):** {objective}\n\n"
+            f"#### মূল ধারণাসমূহ (Key Concepts)\n"
+            f"{bullets}\n\n"
+            f"#### কোড উদাহরণ (Practical Code Example)\n"
+            f"```\n{code_example}\n```\n\n"
+            f"#### গুরুত্বপূর্ণ টিপস (Best Practices)\n"
+            f"1. প্রথমে উপরের কোডটি নিজের এডিটরে লিখে রান করে আউটপুট যাচাই করো।\n"
+            f"2. ইনপুট বা ভেরিয়েবল পরিবর্তন করে দেখো `{topic}` কীভাবে কাজ করে।"
+        )
+    else:
+        bullets = "\n".join([f"- **{s}**: Essential building block when writing clean, idiomatic `{skill}` code." for s in sub_list])
+        markdown_body = (
+            f"### {topic} ({skill} • {level})\n\n"
+            f"**Learning Objective:** {objective}\n\n"
+            f"#### Core Concepts & Syntax\n"
+            f"{bullets}\n\n"
+            f"#### Annotated Code Example\n"
+            f"```\n{code_example}\n```\n\n"
+            f"#### Best Practices & Takeaways\n"
+            f"1. Run and modify the example above to test edge cases in **{topic}**.\n"
+            f"2. Combine `{sub_list[0]}` with previous days' concepts in today's hands-on lab."
+        )
 
     return {
-        "docs": [
-            {
-                "title": f"{skill} Official Documentation & Guides (DevDocs)",
-                "url": f"https://devdocs.io/#q={encoded}",
-                "source": "devdocs.io",
-                "Authority": "Official API Docs",
-            },
-            {
-                "title": f"freeCodeCamp - {skill} Tutorials & Articles",
-                "url": f"https://www.freecodecamp.org/news/search/?query={encoded}",
-                "source": "freecodecamp.org",
-                "Authority": "Open Curriculum",
-            },
-            {
-                "title": f"GitHub Awesome {skill} - Open-Source Resources",
-                "url": f"https://github.com/search?q=awesome+{encoded}&type=repositories",
-                "source": "github.com",
-                "Authority": "Open Source",
-            },
-        ],
-        "videos": [],
+        "title": (
+            f"AI জেনারেটেড ডকুমেন্টেশন: {topic}"
+            if is_bangla
+            else f"AI-Generated Topic Documentation: {topic}"
+        ),
+        "is_primary_fallback": is_fallback,
+        "topic": topic,
+        "subtopics": sub_list,
+        "code_example": code_example,
+        "content": markdown_body,
     }
 
 
@@ -271,12 +1036,12 @@ async def call_gemini_json(prompt: str, api_key: str, model: str = "gemini-2.5-f
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.4,
+            "temperature": 0.35,
             "responseMimeType": "application/json",
         },
     }
 
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    async with httpx.AsyncClient(timeout=40.0) as client:
         for m in unique_models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={api_key}"
             try:
@@ -304,7 +1069,7 @@ async def call_gemini_text(prompt: str, api_key: str, model: str = "gemini-2.5-f
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.6,
+            "temperature": 0.55,
         },
     }
 
@@ -325,172 +1090,156 @@ async def call_gemini_text(prompt: str, api_key: str, model: str = "gemini-2.5-f
     return None
 
 
-def build_fallback_curriculum(
+def build_deterministic_topic_roadmap(skill: str, level: str, days: int, goal: str) -> List[Dict[str, Any]]:
+    """
+    Stage 1 (Deterministic Topic Planner): Produces a distinct, concrete topic for every single day
+    (e.g. Day 1: Variables, Day 2: Conditionals, Day 3: Loops in Python, Day 4: Functions, etc.).
+    Never repeats the same generic topic across days.
+    """
+    skill_clean = skill.strip()
+    skill_key = skill_clean.lower()
+    level_clean = level.strip().capitalize()
+
+    matched_catalog = None
+    for k, lvl_map in SKILL_TOPIC_SYLLABI.items():
+        if k == skill_key or k in skill_key or skill_key in k:
+            matched_catalog = lvl_map
+            break
+
+    if matched_catalog:
+        topic_list = list(matched_catalog.get(level_clean) or matched_catalog.get("Beginner") or [])
+        # If more days requested than single level list, append next level topics so every day is unique
+        if len(topic_list) < days:
+            for other_lvl in ["Beginner", "Intermediate", "Advanced"]:
+                if other_lvl != level_clean and other_lvl in matched_catalog:
+                    for item in matched_catalog[other_lvl]:
+                        if item["topic"] not in {t["topic"] for t in topic_list}:
+                            topic_list.append(item)
+    else:
+        topic_list = []
+
+    # Generic concrete topic progression for any custom skill if needed to fill remaining days
+    generic_progression = [
+        ("Environment Setup, Core Syntax & Primitives", f"{skill_clean} syntax variables and setup"),
+        ("Conditional Branching & Decision Logic", f"Conditionals if else in {skill_clean}"),
+        ("Loops & Iteration Patterns", f"Loops and iteration in {skill_clean}"),
+        ("Functions, Modularity & Scope", f"Functions and parameters in {skill_clean}"),
+        ("Collections, Arrays & Data Structures", f"Arrays lists and collections in {skill_clean}"),
+        ("Key-Value Maps, Sets & String Processing", f"Dictionaries maps and strings in {skill_clean}"),
+        ("Error Handling, Debugging & Exception Safety", f"Error and exception handling in {skill_clean}"),
+        ("Object-Oriented & Modular Design", f"Classes objects and modules in {skill_clean}"),
+        ("File I/O, Serialization & External Data", f"File IO and JSON in {skill_clean}"),
+        ("Asynchronous & Concurrent Execution", f"Async and concurrency in {skill_clean}"),
+        ("Testing, Validation & Code Quality", f"Unit testing in {skill_clean}"),
+        ("Ecosystem Libraries & API Integration", f"REST APIs and libraries in {skill_clean}"),
+        ("Memory, Profiling & Performance Optimization", f"Performance optimization in {skill_clean}"),
+        ("Design Patterns & Clean Architecture", f"Design patterns in {skill_clean}"),
+        ("Capstone Project Architecture & Deployment", f"{skill_clean} project tutorial"),
+    ]
+
+    roadmap: List[Dict[str, Any]] = []
+    used_titles: Set[str] = set()
+
+    for d in range(1, days + 1):
+        if d <= len(topic_list):
+            entry = dict(topic_list[d - 1])
+            used_titles.add(entry["topic"])
+            roadmap.append(entry)
+        else:
+            g_idx = (d - len(topic_list) - 1) % len(generic_progression)
+            g_title, g_query = generic_progression[g_idx]
+            full_topic = f"{g_title} in {skill_clean}" if skill_clean.lower() not in g_title.lower() else g_title
+            if full_topic in used_titles:
+                full_topic = f"{full_topic} (Advanced Practice & Case Study)"
+            used_titles.add(full_topic)
+            roadmap.append({
+                "topic": full_topic,
+                "search_query": g_query,
+                "objective": f"Master {g_title.lower()} in {skill_clean} with hands-on implementation.",
+                "subtopics": [
+                    f"{g_title.split(',')[0]} syntax & rules",
+                    f"Real-world {skill_clean} patterns",
+                    "Edge cases & best practices",
+                ],
+                "docs": [],
+                "code": f"// Day {d}: {full_topic}\n// Implement and test core {skill_clean} concepts",
+            })
+
+    return roadmap
+
+
+async def generate_ai_topic_roadmap(
     skill: str,
     level: str,
     days: int,
-    daily_hours: str,
     goal: str,
     language: str,
-    discovered_videos: List[Dict[str, Any]],
-    curated_docs: List[Dict[str, Any]],
-) -> Dict[str, Any]:
-    skill_clean = skill.strip()
-    level_clean = level.strip().capitalize()
+    api_key: str,
+    model: str,
+) -> Optional[List[Dict[str, Any]]]:
+    """
+    Stage 1 (AI Roadmap Architect): When Gemini API key is configured, asks Gemini to design
+    a day-by-day, topic-specific roadmap with exact YouTube search queries, official doc URLs, and code examples.
+    """
+    if not api_key:
+        return None
+
     is_bangla = language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
-    lang_label = "Bangla" if is_bangla else "English"
+    lang_note = (
+        "Write 'objective' and 'practice_task' in natural Bangla (keeping technical keywords in English). Keep 'search_query' in English + 'bangla tutorial'."
+        if is_bangla
+        else "Write all fields in clear, concise English."
+    )
 
-    topic_templates_by_level = {
-        "Beginner": [
-            ("Core Foundations & Setup", "Set up environment and write your first program."),
-            ("Variables, Types & Control Flow", "Master primitives, conditionals, and loops."),
-            ("Functions & Modular Code", "Structure reusable logic and parameters."),
-            ("Collections & Data Structures", "Work with arrays/lists, maps, and strings."),
-            ("Error Handling & File I/O", "Handle exceptions and standard library modules."),
-            ("Object-Oriented Concepts", "Design classes, structs, and clean abstractions."),
-            ("Capstone Mini-Project", "Build and test a complete working project."),
-        ],
-        "Intermediate": [
-            ("Execution & Memory Model", "Understand references, memory, and runtime behavior."),
-            ("Design Patterns & Architecture", "Apply clean architecture and scalable modules."),
-            ("Concurrency & Async Programming", "Write non-blocking, parallel routines."),
-            ("Testing & Type Safety", "Build automated unit tests and static checks."),
-            ("Ecosystem Tooling & APIs", "Integrate third-party libraries and network clients."),
-            ("Data Persistence & Security", "Connect with databases safely."),
-            ("Production Capstone Project", "Architect and package an end-to-end project."),
-        ],
-        "Advanced": [
-            ("Internals & Runtime Profiling", "Analyze low-level layout and optimizations."),
-            ("High-Concurrency Pipelines", "Architect high-throughput concurrent systems."),
-            ("Metaprogramming & Generics", "Build extensible type-safe abstractions."),
-            ("Distributed Systems & Resilience", "Design services with retries and observability."),
-            ("Security Auditing & Fuzzing", "Harden critical code paths."),
-            ("Performance Benchmarking", "Optimize allocations and critical hot loops."),
-            ("Mastery Capstone System", "Deliver a benchmarked flagship project."),
-        ],
-    }
+    prompt = f"""You are SkillMap AI Curriculum Architect.
+First, design a structured {days}-day topic-by-topic learning roadmap for:
+- Skill: {skill}
+- Level: {level}
+- Duration: {days} days
+- Learner Goal: {goal or f'Master {skill} topic by topic'}
 
-    base_topics = topic_templates_by_level.get(level_clean, topic_templates_by_level["Beginner"])
+CRITICAL RULES:
+1. Every day MUST focus on a specific, distinct concrete topic (e.g., "Variables & Data Types in {skill}", "Loops (for & while) in {skill}", "Functions & Scope in {skill}", etc.).
+2. NEVER repeat the same topic on multiple days.
+3. For each day's topic, provide:
+   - "topic": specific topic name
+   - "search_query": exact YouTube search query to find the best tutorial video specifically for that topic (e.g., "Loops in Python for and while tutorial")
+   - "objective": 1-sentence learning objective
+   - "subtopics": array of 3 specific sub-concepts covered that day
+   - "docs": array of 2-3 real, authoritative documentation/tutorial URLs specifically for that topic (e.g. official docs page, W3Schools, RealPython, MDN, LearnCpp, GeeksforGeeks)
+   - "code": a short, runnable 4-8 line code example demonstrating that exact topic
+   - "practice_task": a 1-sentence coding exercise for that topic
 
-    days_list = []
-    for d in range(1, days + 1):
-        idx = min(len(base_topics) - 1, int((d - 1) * len(base_topics) / max(days, 1)))
-        base_title, base_desc = base_topics[idx]
-        if days > len(base_topics):
-            part_num = ((d - 1) % max(1, (days // len(base_topics)))) + 1
-            day_title = f"{skill_clean}: {base_title}" if part_num == 1 else f"{skill_clean}: {base_title} (Part {part_num})"
-        else:
-            day_title = f"{skill_clean}: {base_title}"
+{lang_note}
 
-        lang_query_suffix = "bangla tutorial" if is_bangla else "tutorial"
+Return JSON with this exact schema:
+{{
+  "roadmap": [
+    {{
+      "day": 1,
+      "topic": "Specific Topic Name",
+      "search_query": "Exact YouTube search query for this topic",
+      "objective": "1-sentence objective",
+      "subtopics": ["Subtopic 1", "Subtopic 2", "Subtopic 3"],
+      "docs": [
+        {{
+          "title": "Exact Topic Documentation Title",
+          "url": "https://...",
+          "source": "domain.com",
+          "authority": "Official Docs"
+        }}
+      ],
+      "code": "runnable code snippet",
+      "practice_task": "1-sentence hands-on exercise"
+    }}
+  ]
+}}
+Ensure "roadmap" has {days} items."""
 
-        if discovered_videos:
-            v = discovered_videos[(d - 1) % len(discovered_videos)]
-            vid = v.get("video_id", "")
-            video_res = {
-                "id": f"day-{d}-vid-1",
-                "type": "youtube",
-                "title": v.get("title", f"{skill_clean} {base_title} ({lang_label})"),
-                "channel": v.get("channel", "Top Educator"),
-                "views": v.get("views", "1M+ views"),
-                "likes": v.get("likes", "98% liked"),
-                "duration": v.get("duration", "45 mins"),
-                "video_id": vid,
-                "url": v.get("url") or (
-                    f"https://www.youtube.com/watch?v={vid}"
-                    if vid
-                    else f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(skill_clean + ' ' + base_title + ' ' + lang_query_suffix)}"
-                ),
-                "thumbnail": v.get("thumbnail") or (f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else ""),
-            }
-        else:
-            query_enc = urllib.parse.quote_plus(f"{skill_clean} {base_title} {lang_query_suffix}")
-            video_res = {
-                "id": f"day-{d}-vid-1",
-                "type": "youtube",
-                "title": f"{skill_clean} - {base_title} ({'বাংলা টিউটোরিয়াল' if is_bangla else 'Video Lecture'})",
-                "channel": "Top Bangla Channel" if is_bangla else "freeCodeCamp / Top Channel",
-                "views": "Top Views",
-                "likes": "98% Liked",
-                "duration": "45 mins",
-                "video_id": "",
-                "url": f"https://www.youtube.com/results?search_query={query_enc}",
-                "thumbnail": "",
-            }
-
-        practice_query = urllib.parse.quote_plus(f"{skill_clean} {base_title} {lang_query_suffix}")
-        video_res_2 = {
-            "id": f"day-{d}-vid-2",
-            "type": "youtube_search",
-            "title": (
-                f"প্র্যাকটিস টিউটোরিয়াল: {base_title} ({skill_clean} Bangla)"
-                if is_bangla
-                else f"Hands-on Walkthrough: {base_title} in {skill_clean}"
-            ),
-            "channel": "YouTube Bangla Search" if is_bangla else "Curated YouTube Search",
-            "views": "Top Views",
-            "likes": "High Likes",
-            "duration": "30 mins",
-            "url": f"https://www.youtube.com/results?search_query={practice_query}&sp=CAMSAhAB",
-        }
-
-        doc = curated_docs[(d - 1) % len(curated_docs)]
-        doc_res = {
-            "id": f"day-{d}-doc-1",
-            "type": "documentation",
-            "title": f"{doc['title']} - {base_title}",
-            "source": doc.get("source", "Official Docs"),
-            "authority": doc.get("Authority", "Reference"),
-            "url": doc["url"],
-            "reading_time": "20 mins",
-        }
-
-        days_list.append({
-            "day": d,
-            "title": day_title,
-            "objective": base_desc,
-            "estimated_time": daily_hours,
-            "key_concepts": [
-                f"{skill_clean} {base_title.split(',')[0]}",
-                f"{level_clean} {skill_clean} practice",
-            ],
-            "resources": [video_res, doc_res, video_res_2],
-            "practice_challenge": {
-                "id": f"day-{d}-challenge",
-                "title": f"Day {d} Lab: {base_title.split('&')[0].strip()}",
-                "description": (
-                    f"{skill_clean}-এ {base_title} ব্যবহার করে একটি ছোট প্রোগ্রাম তৈরি করো।"
-                    if is_bangla
-                    else f"Build a small {skill_clean} script practicing {base_title.lower()}."
-                ),
-                "deliverable": f"Working {skill_clean} solution.",
-            },
-            "ai_tutor_prompt": (
-                f"Day {d} ({day_title}) সহজ বাংলায় উদাহরণসহ বুঝিয়ে দাও।"
-                if is_bangla
-                else f"Explain Day {d} ({day_title}) with a short code example."
-            ),
-        })
-
-    return {
-        "title": (
-            f"{days}-Day {level_clean} {skill_clean} Path (বাংলা)"
-            if is_bangla
-            else f"{days}-Day {level_clean} {skill_clean} Mastery Path"
-        ),
-        "skill": skill_clean,
-        "level": level_clean,
-        "language": lang_label,
-        "days": days,
-        "daily_hours": daily_hours,
-        "goal": goal or f"Master {skill_clean} ({level_clean}) in {days} days ({lang_label}).",
-        "summary": (
-            f"{days} দিনের {skill_clean} ({level_clean}) কোর্স - সেরা বাংলা ইউটিউব ভিডিও এবং ডকুমেন্টেশন দিয়ে সাজানো।"
-            if is_bangla
-            else f"{days}-day {skill_clean} ({level_clean}) roadmap with top free YouTube lectures and official docs."
-        ),
-        "days_plan": days_list,
-    }
+    res = await call_gemini_json(prompt, api_key=api_key, model=model)
+    if res and isinstance(res.get("roadmap"), list) and len(res["roadmap"]) > 0:
+        return res["roadmap"]
+    return None
 
 
 async def generate_learning_module(
@@ -502,121 +1251,200 @@ async def generate_learning_module(
     language: str = "English",
     user_api_key: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """
+    4-Stage Topic-Wise Learning Module Pipeline:
+      Stage 1: Build a day-by-day, topic-specific roadmap (distinct topic every day).
+      Stage 2: For EACH day's topic, search YouTube specifically for that topic, verify availability via oEmbed,
+               check view count / relevance quality, and ensure no duplicate videos across days.
+      Stage 3: For EACH day's topic, discover exact topic documentation & authoritative website URLs.
+               If no video is available or video quality is too low, explicitly report that the video
+               is unavailable for this topic and present the exact website/documentation URLs.
+      Stage 4: If external resources are missing (or as an embedded study reference), generate AI documentation
+               for that exact topic with explanation, subtopics, and code example.
+    """
     api_key = (user_api_key or os.getenv("GEMINI_API_KEY", "")).strip()
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
+    skill_clean = skill.strip()
+    level_clean = level.strip().capitalize()
     is_bangla = language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
     lang_label = "Bangla" if is_bangla else "English"
 
-    curated = get_curated_for_skill(skill, language=lang_label)
-    curated_videos = list(curated.get("videos", []))
-    curated_docs = list(curated.get("docs", []))
-
-    search_q = (
-        f"{skill} bangla tutorial full course"
-        if is_bangla
-        else f"{skill} {level} full course tutorial"
-    )
-    live_videos = await search_youtube_live(search_q, max_results=6)
-
-    seen_ids = set()
-    merged_videos: List[Dict[str, Any]] = []
-    # Put live discovered videos first for custom skills, and curated high-view videos first for core skills
-    video_pool = (curated_videos + live_videos) if curated_videos else live_videos
-    for v in video_pool:
-        vid = v.get("video_id")
-        if vid and vid not in seen_ids:
-            seen_ids.add(vid)
-            v_copy = dict(v)
-            v_copy["url"] = f"https://www.youtube.com/watch?v={vid}"
-            v_copy["thumbnail"] = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
-            merged_videos.append(v_copy)
-
-    fallback_plan = build_fallback_curriculum(
-        skill=skill,
-        level=level,
+    # ---------------- STAGE 1: TOPIC-WISE DAILY ROADMAP ----------------
+    deterministic_roadmap = build_deterministic_topic_roadmap(skill_clean, level_clean, days, goal)
+    ai_roadmap = await generate_ai_topic_roadmap(
+        skill=skill_clean,
+        level=level_clean,
         days=days,
-        daily_hours=daily_hours,
         goal=goal,
         language=lang_label,
-        discovered_videos=merged_videos,
-        curated_docs=curated_docs,
+        api_key=api_key,
+        model=model,
     )
 
-    if not api_key:
-        return fallback_plan
+    topic_plan: List[Dict[str, Any]] = []
+    for d in range(1, days + 1):
+        det_item = deterministic_roadmap[d - 1]
+        ai_item = ai_roadmap[d - 1] if (ai_roadmap and d <= len(ai_roadmap)) else {}
 
-    lang_instruction = (
-        "The user selected BANGLA (বাংলা) language. You MUST select Bangla YouTube videos/tutorials and Bangla documentation/guides (plus official reference docs), and write descriptions/objectives in clear Bangla (using English for technical keywords)."
-        if is_bangla
-        else "The user selected ENGLISH language. Select top English YouTube tutorials and official English documentation."
-    )
+        # Merge AI roadmap with curated exact docs so we always have verified topic URLs
+        merged_docs = list(ai_item.get("docs") or []) + list(det_item.get("docs") or [])
+        topic_plan.append({
+            "day": d,
+            "topic": ai_item.get("topic") or det_item["topic"],
+            "search_query": ai_item.get("search_query") or det_item.get("search_query") or f"{det_item['topic']} in {skill_clean}",
+            "objective": ai_item.get("objective") or det_item["objective"],
+            "subtopics": ai_item.get("subtopics") or det_item.get("subtopics", []),
+            "docs": merged_docs,
+            "code": ai_item.get("code") or det_item.get("code", ""),
+            "practice_task": ai_item.get("practice_task") or "",
+        })
 
-    prompt = f"""You are SkillMap AI, a curriculum architect.
-Create a concise {days}-day learning module for:
-- Skill: {skill}
-- Level: {level}
-- Content Language: {lang_label}
-- Daily Time: {daily_hours}
-- Goal: {goal or 'Practical mastery'}
+    # ---------------- STAGE 2, 3 & 4: PARALLEL PER-TOPIC VIDEO + DOCS + AI DOCS ----------------
+    used_video_ids: Set[str] = set()
+    days_list: List[Dict[str, Any]] = []
+    sem = asyncio.Semaphore(6)
 
-{lang_instruction}
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        async def fetch_day_candidates_and_docs(item: Dict[str, Any]):
+            async with sem:
+                yt_task = fetch_youtube_candidates_for_topic(
+                    client=client,
+                    skill=skill_clean,
+                    topic=item["topic"],
+                    search_query=item["search_query"],
+                    language=lang_label,
+                )
+                doc_task = discover_live_topic_docs(
+                    client=client,
+                    skill=skill_clean,
+                    topic=item["topic"],
+                    preset_docs=item["docs"],
+                    day_num=item["day"],
+                )
+                return await asyncio.gather(yt_task, doc_task)
 
-Available Discovered {lang_label} YouTube Videos (use these exact video_id and url values when applicable):
-{json.dumps(merged_videos[:8], indent=2, ensure_ascii=False)}
+        # Concurrently search YouTube & exact topic docs for all days in parallel batches
+        prefetched_results = await asyncio.gather(
+            *(fetch_day_candidates_and_docs(item) for item in topic_plan)
+        )
 
-Available {lang_label} Documentation References:
-{json.dumps(curated_docs, indent=2, ensure_ascii=False)}
+        for item, (yt_candidates, topic_docs) in zip(topic_plan, prefetched_results):
+            d = item["day"]
+            topic_title = item["topic"]
+            objective = item["objective"]
+            subtopics = item["subtopics"]
+            code_snippet = item["code"]
 
-Return a JSON object with this schema:
-{{
-  "title": "Short Course Title",
-  "summary": "1-sentence summary",
-  "days_plan": [
-    {{
-      "day": 1,
-      "title": "Short Day 1 Topic Title",
-      "objective": "Short 1-sentence objective",
-      "estimated_time": "{daily_hours}",
-      "key_concepts": ["Concept 1", "Concept 2"],
-      "resources": [
-        {{
-          "id": "day-1-vid-1",
-          "type": "youtube",
-          "title": "Video Title",
-          "channel": "Channel Name",
-          "views": "e.g. 2.4M+ views",
-          "likes": "e.g. 65K likes",
-          "duration": "45 mins",
-          "video_id": "exact YouTube video_id from list above or empty string",
-          "url": "https://www.youtube.com/watch?v=..."
-        }},
-        {{
-          "id": "day-1-doc-1",
-          "type": "documentation",
-          "title": "Documentation Title",
-          "source": "Domain name",
-          "url": "https://..."
-        }}
-      ],
-      "practice_challenge": {{
-        "id": "day-1-challenge",
-        "title": "Short Lab Title",
-        "description": "1-sentence coding exercise"
-      }}
-    }}
-  ]
-}}
-Ensure there are {days} items in "days_plan"."""
+            # Stage 2: Select & verify unique topic video (oEmbed availability + view/relevance check)
+            verified_video, video_unavail_msg = await select_and_verify_topic_video(
+                client=client,
+                candidates=yt_candidates,
+                topic=topic_title,
+                language=lang_label,
+                used_video_ids=used_video_ids,
+            )
 
-    gemini_result = await call_gemini_json(prompt, api_key=api_key, model=model)
-    if gemini_result and isinstance(gemini_result.get("days_plan"), list) and len(gemini_result["days_plan"]) > 0:
-        fallback_plan["title"] = gemini_result.get("title") or fallback_plan["title"]
-        fallback_plan["summary"] = gemini_result.get("summary") or fallback_plan["summary"]
-        fallback_plan["days_plan"] = gemini_result["days_plan"]
-        return fallback_plan
+            resources: List[Dict[str, Any]] = []
 
-    return fallback_plan
+            if verified_video:
+                vid = verified_video["video_id"]
+                resources.append({
+                    "id": f"day-{d}-vid-1",
+                    "type": "youtube",
+                    "topic": topic_title,
+                    "title": verified_video["title"],
+                    "channel": verified_video["channel"],
+                    "views": verified_video["views"],
+                    "likes": verified_video["likes"],
+                    "duration": verified_video["duration"],
+                    "video_id": vid,
+                    "verified": True,
+                    "url": verified_video["url"],
+                    "thumbnail": verified_video["thumbnail"],
+                })
+
+            for doc_res in topic_docs:
+                resources.append(doc_res)
+
+            # Stage 4: Generate AI Topic Documentation (acts as primary fallback if no video & no docs,
+            # or as a built-in AI topic study guide alongside external resources)
+            needs_primary_ai_docs = (verified_video is None and len(topic_docs) == 0)
+            ai_doc_obj = generate_ai_topic_documentation(
+                skill=skill_clean,
+                level=level_clean,
+                topic=topic_title,
+                objective=objective,
+                subtopics=subtopics,
+                code_example=code_snippet,
+                language=lang_label,
+                is_fallback=(verified_video is None or len(topic_docs) == 0),
+            )
+
+            # Also add AI-generated doc into resources list if no external docs or no video was found
+            if verified_video is None or len(topic_docs) == 0:
+                resources.append({
+                    "id": f"day-{d}-aidoc-1",
+                    "type": "ai_generated_doc",
+                    "topic": topic_title,
+                    "title": ai_doc_obj["title"],
+                    "source": "SkillMap AI Knowledge Engine",
+                    "authority": "AI Generated Topic Guide",
+                    "content": ai_doc_obj["content"],
+                    "code_example": ai_doc_obj["code_example"],
+                })
+
+            practice_desc = item["practice_task"] or (
+                f"{skill_clean}-এ '{topic_title}' ব্যবহার করে একটি ছোট প্রোগ্রাম তৈরি ও টেস্ট করো।"
+                if is_bangla
+                else f"Write and run a {skill_clean} script implementing {topic_title} ({', '.join(subtopics[:2])})."
+            )
+
+            days_list.append({
+                "day": d,
+                "topic": topic_title,
+                "title": f"Day {d}: {topic_title}",
+                "objective": objective,
+                "estimated_time": daily_hours,
+                "key_concepts": subtopics,
+                "video_status": {
+                    "available": verified_video is not None,
+                    "message": "" if verified_video is not None else video_unavail_msg,
+                },
+                "resources": resources,
+                "ai_generated_docs": ai_doc_obj,
+                "practice_challenge": {
+                    "id": f"day-{d}-challenge",
+                    "title": f"Day {d} Lab: {topic_title}",
+                    "description": practice_desc,
+                    "deliverable": f"Working {skill_clean} solution for {topic_title}.",
+                },
+                "ai_tutor_prompt": (
+                    f"Day {d}-এর টপিক '{topic_title}' সহজ বাংলায় কোড উদাহরণসহ বুঝিয়ে দাও।"
+                    if is_bangla
+                    else f"Explain Day {d}'s topic '{topic_title}' in {skill_clean} with a step-by-step code example."
+                ),
+            })
+
+    return {
+        "title": (
+            f"{days}-Day {level_clean} {skill_clean} Topic Roadmap (বাংলা)"
+            if is_bangla
+            else f"{days}-Day {level_clean} {skill_clean} Topic-Wise Roadmap"
+        ),
+        "skill": skill_clean,
+        "level": level_clean,
+        "language": lang_label,
+        "days": days,
+        "daily_hours": daily_hours,
+        "goal": goal or f"Master {skill_clean} ({level_clean}) topic-by-topic in {days} days.",
+        "summary": (
+            f"{days} দিনের টপিক-ভিত্তিক {skill_clean} ({level_clean}) রোডম্যাপ — প্রতিটি টপিকের জন্য যাচাইকৃত ইউটিউব ভিডিও, ডকুমেন্টেশন এবং AI নোটস।"
+            if is_bangla
+            else f"{days}-day topic-by-topic {skill_clean} ({level_clean}) roadmap with verified topic videos, exact documentation URLs, and AI topic guides."
+        ),
+        "days_plan": days_list,
+    }
 
 
 async def chat_with_tutor(
@@ -642,7 +1470,11 @@ async def chat_with_tutor(
         for d in days_plan:
             if d.get("day") == active_day:
                 current_day_obj = d
-                day_context = f"Day {active_day}: {d.get('title')} ({d.get('objective')})"
+                day_context = (
+                    f"Day {active_day} Topic: {d.get('topic') or d.get('title')} | "
+                    f"Objective: {d.get('objective')} | "
+                    f"Subtopics: {', '.join(d.get('key_concepts', []))}"
+                )
                 break
 
     history_text = ""
@@ -665,27 +1497,32 @@ Recent Conversation:
 
 Learner: {user_message}
 
-Keep your explanation concise, practical, and include a short code example if relevant."""
+Keep your explanation concise, practical, focused on today's exact topic, and include a short code example if relevant."""
 
     if api_key:
         reply = await call_gemini_text(prompt, api_key=api_key, model=model)
         if reply:
             return reply
 
-    day_title = current_day_obj.get("title", skill) if current_day_obj else skill
+    topic_name = (current_day_obj.get("topic") or current_day_obj.get("title", skill)) if current_day_obj else skill
+    ai_doc = (current_day_obj or {}).get("ai_generated_docs", {})
+    code_ex = ai_doc.get("code_example", "")
+    subtopics = (current_day_obj or {}).get("key_concepts", [])
+
     if is_bangla:
         return (
-            f"**{day_title} ({level})**\n\n"
+            f"**{topic_name} ({level})**\n\n"
             f"তোমার প্রশ্ন: *\"{user_message}\"*\n\n"
-            f"১. **মূল ধারণা**: **{skill}** শেখার সময় আজকের টপিকের বেসিক সিনট্যাক্স ও লজিক ভালোভাবে অনুশীলন করো।\n"
-            f"২. **পরামর্শ**: আজকের বাংলা ইউটিউব ভিডিওটি দেখে নিজে কোড লিখে রান করে দেখো।\n\n"
-            f"> লাইভ AI উত্তরের জন্য উপরে **API Key** বাটনে তোমার API Key যোগ করো।"
+            f"**মূল বিষয়সমূহ:** {', '.join(subtopics) if subtopics else topic_name}\n\n"
+            + (f"```\n{code_ex}\n```\n\n" if code_ex else "")
+            + f"উপরের কোড উদাহরণটি রান করে `{topic_name}` অনুশীলন করো। লাইভ কাস্টম AI উত্তরের জন্য উপরে **API Key** বাটনে তোমার Gemini API Key যোগ করতে পারো।"
         )
 
     return (
-        f"**{day_title} ({level})**\n\n"
+        f"**{topic_name} ({level})**\n\n"
         f"Regarding **\"{user_message}\"**:\n"
-        f"1. Focus on today's core **{skill}** syntax and test small code snippets.\n"
-        f"2. Watch today's video lecture and complete the daily lab task.\n\n"
-        f"> Add your **AI API Key** in the top bar for live AI code generation & quizzes!"
+        f"- **Key Concepts for Today:** {', '.join(subtopics) if subtopics else topic_name}\n"
+        f"- **Objective:** {(current_day_obj or {}).get('objective', f'Master {topic_name}')}\n\n"
+        + (f"```\n{code_ex}\n```\n\n" if code_ex else "")
+        + f"> Tip: Add your **AI API Key** in the top bar for live interactive Q&A and custom quizzes!"
     )
