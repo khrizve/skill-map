@@ -8,7 +8,195 @@ import httpx
 
 
 # Minimum views threshold to consider a YouTube video high-quality for a topic
-MIN_VIDEO_VIEWS = 2500
+MIN_VIDEO_VIEWS = 1500
+
+# Known channel language directory for instant classification when titles are written in English
+KNOWN_HINDI_CHANNELS = {
+    "apna college", "shradha khapra", "codewithharry", "chai aur code",
+    "jenny's lectures cs it", "gate smashers", "love babbar", "codehelp - by babbar",
+    "thapa technical", "wscube tech", "geeky shows", "college wallah",
+    "physics wallah", "mysirg.com", "saurabh shukla", "harshit vashisth",
+    "yahoo baba", "edureka! hindi", "great learning hindi", "intellipaat hindi",
+    "simplilearn hindi", "knowledge gate", "5 minutes engineering", "neso academy hindi",
+    "technical suneja", "anuj bhaiya", "coding ninjas", "scaler", "harkirat singh",
+    "piyush garg", "sheriyans coding school", "sheryians coding school",
+    "step by step", "learn coding", "cyber warriors", "smart programming",
+}
+
+KNOWN_BANGLA_CHANNELS = {
+    "anisul islam", "learn with sumit - lws", "learn with sumit", "stack learner",
+    "tamim shahriar subeen", "programming hero", "jhankar mahbub", "hablu programmer",
+    "procoder bd", "rabbil hasan", "bohubrihi", "interactive cares", "ostad",
+    "bongodev", "zulkarnine mahmud", "rasel ahmed", "moshiur", "phitron",
+    "cps academy", "nine ai", "raihan tech academy", "arms of coding",
+    "fahim muntasir", "hm nayem", "sumit saha", "bangla coding tutor",
+    "school ofullah", "tech bangla", "freelancer nasim", "subeen",
+}
+
+KNOWN_ENGLISH_CHANNELS = {
+    "freecodecamp.org", "programming with mosh", "bro code", "corey schafer",
+    "traversy media", "fireship", "net ninja", "the net ninja", "cs dojo",
+    "tech with tim", "web dev simplified", "kevin powell", "supersimpledev",
+    "the cherno", "dave gray", "academind", "derek banas", "telusko",
+    "krish naik", "sentdex", "cs50", "harvard cs50", "mit opencourseware",
+    "caleb curry", "amigoscode", "clear code", "neuralnine", "indently",
+    "arjancodes", "mcoding", "socratica", "networkchuck", "javascript mastery",
+    "jack herrington", "theo - t3.gg", "matt pocock", "ben awad", "lets get rusty",
+    "jon gjengset", "no boilerplate", "mycodeschool", "abdul bari", "neetcode",
+    "neetcodeio", "williamfiset", "back to back swe",
+}
+
+
+def has_bengali_script(text: str) -> bool:
+    return bool(re.search(r"[\u0980-\u09FF]", text or ""))
+
+
+def has_devanagari_script(text: str) -> bool:
+    return bool(re.search(r"[\u0900-\u097F]", text or ""))
+
+
+def classify_text_and_channel_language(
+    title: str,
+    channel: str,
+    snippet: str = "",
+    keywords: str = "",
+) -> Optional[str]:
+    """
+    Fast heuristic classification ('bn', 'en', 'hi') from channel directory, Unicode scripts,
+    and explicit language markers in title/snippet/keywords.
+    Returns None if ambiguous (e.g., an English-titled video from an unknown channel).
+    """
+    ch_low = (channel or "").strip().lower()
+    combined = f"{title} {channel} {snippet} {keywords}"
+    comb_low = combined.lower()
+
+    # 1. Explicit script checks
+    if has_devanagari_script(combined):
+        return "hi"
+    if has_bengali_script(combined):
+        return "bn"
+
+    # 2. Explicit language words in title/channel/keywords/snippet
+    if re.search(r"\b(hindi|urdu|hinglish)\b", comb_low):
+        return "hi"
+    if re.search(r"\b(bangla|bengali)\b", comb_low):
+        return "bn"
+
+    # 3. Known Channel Directory lookup
+    for h_ch in KNOWN_HINDI_CHANNELS:
+        if h_ch in ch_low:
+            return "hi"
+    for b_ch in KNOWN_BANGLA_CHANNELS:
+        if b_ch in ch_low:
+            return "bn"
+    for e_ch in KNOWN_ENGLISH_CHANNELS:
+        if e_ch in ch_low:
+            return "en"
+
+    return None
+
+
+async def verify_video_availability_and_language(
+    client: httpx.AsyncClient,
+    video_id: str,
+    target_language: str,
+    fallback_title: str = "",
+    fallback_channel: str = "",
+    fallback_snippet: str = "",
+) -> Tuple[bool, str]:
+    """
+    Verifies two critical properties for a candidate YouTube video:
+      1. Availability: Video exists, is public, and is embeddable via YouTube oEmbed.
+      2. Spoken Audio & Metadata Language: Even when a Bangla or Hindi video has a 100% English title,
+         inspects YouTube's internal `captionTracks` (ASR spoken language code: 'bn', 'en', 'hi', etc.),
+         `defaultAudioLanguage`, hidden `keywords`, and `shortDescription` on the watch page.
+    Returns (is_valid_and_matches_language, detected_language_code).
+    """
+    if not video_id:
+        return False, "unknown"
+
+    want_bangla = target_language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
+    target_code = "bn" if want_bangla else "en"
+
+    # Quick pre-check from known channel or script before making network calls
+    fast_lang = classify_text_and_channel_language(fallback_title, fallback_channel, fallback_snippet)
+    if fast_lang == "hi":
+        return False, "hi"
+    if want_bangla and fast_lang == "en":
+        return False, "en"
+    if not want_bangla and fast_lang == "bn":
+        return False, "bn"
+
+    # 1. Verify availability & embeddability via official oEmbed endpoint
+    oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+    watch_url = f"https://www.youtube.com/watch?v={video_id}&hl=en"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+
+    try:
+        oembed_resp, watch_resp = await asyncio.gather(
+            client.get(oembed_url, timeout=3.5),
+            client.get(watch_url, headers=headers, timeout=4.0),
+        )
+        if oembed_resp.status_code != 200:
+            return False, "unavailable"
+
+        # If we already positively matched a known Bangla or known English channel, and oEmbed passed
+        if fast_lang == target_code:
+            # Still double-check watch page didn't tag audio as Hindi
+            if watch_resp.status_code == 200:
+                caption_langs = re.findall(r'"languageCode":"([^"]+)"', watch_resp.text)
+                if caption_langs and caption_langs[0].startswith("hi"):
+                    return False, "hi"
+            return True, target_code
+
+        if watch_resp.status_code != 200:
+            return (fast_lang == target_code), (fast_lang or "unknown")
+
+        html = watch_resp.text
+
+        # Extract YouTube's ASR / captionTracks primary spoken language code
+        caption_langs = re.findall(r'"languageCode":"([^"]+)"', html)
+        audio_langs = re.findall(r'"defaultAudioLanguage":"([^"]+)"', html)
+        kw_match = re.search(r'"keywords":(\[[^\]]+\])', html)
+        keywords_str = kw_match.group(1) if kw_match else ""
+        desc_match = re.search(r'"shortDescription":"([^"]{0,800})', html)
+        short_desc = desc_match.group(1) if desc_match else ""
+
+        primary_track = ""
+        if audio_langs:
+            primary_track = audio_langs[0].lower().split("-")[0]
+        elif caption_langs:
+            primary_track = caption_langs[0].lower().split("-")[0]
+
+        deep_text_class = classify_text_and_channel_language(
+            fallback_title, fallback_channel, f"{fallback_snippet} {short_desc}", keywords_str
+        )
+
+        # Reject Hindi/Urdu/Tamil/Telugu/etc. immediately
+        if primary_track in ("hi", "ur", "ta", "te", "ml", "mr", "gu", "pa") or deep_text_class == "hi":
+            return False, "hi"
+
+        if want_bangla:
+            # Accept for Bangla if spoken audio track is 'bn' OR metadata/keywords/description confirm Bangla
+            if primary_track == "bn" or deep_text_class == "bn":
+                return True, "bn"
+            return False, primary_track or deep_text_class or "non-bn"
+        else:
+            # User wants English: reject if spoken audio or metadata is Bangla
+            if primary_track == "bn" or deep_text_class == "bn":
+                return False, "bn"
+            # Accept if primary track is English ('en') or unclassified pure English metadata
+            if primary_track == "en" or deep_text_class == "en" or primary_track == "":
+                return True, "en"
+            return False, primary_track
+    except Exception:
+        return (fast_lang == target_code), (fast_lang or "unknown")
 
 
 # Comprehensive topic-wise syllabus templates per skill & level
@@ -704,10 +892,11 @@ async def fetch_youtube_candidates_for_topic(
 ) -> List[Dict[str, Any]]:
     """
     Fetches ranked YouTube video candidates specifically for `topic` in `skill`.
-    Designed to run concurrently across all days in the roadmap.
+    Extracts description snippets and channel metadata, pre-filters obvious language mismatches
+    (e.g. Hindi channels/script), and forces US/English geolocation when English is selected.
     """
     is_bangla = language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
-    lang_suffix = "bangla tutorial" if is_bangla else "tutorial"
+    lang_suffix = "bangla tutorial বাংলা" if is_bangla else "tutorial"
 
     base_q = search_query.strip() if search_query else f"{topic} in {skill}"
     if skill.lower() not in base_q.lower():
@@ -715,13 +904,15 @@ async def fetch_youtube_candidates_for_topic(
     full_query = f"{base_q} {lang_suffix}"
 
     encoded = urllib.parse.quote_plus(full_query)
-    url = f"https://www.youtube.com/results?search_query={encoded}"
+    # Use gl=US&hl=en for English to prevent South-Asian geolocation from pushing Hindi videos to the top
+    locale_params = "&gl=BD&hl=bn" if is_bangla else "&gl=US&hl=en"
+    url = f"https://www.youtube.com/results?search_query={encoded}{locale_params}"
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         ),
-        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Language": "bn-BD,bn;q=0.9,en-US;q=0.8" if is_bangla else "en-US,en;q=0.9",
     }
 
     candidates: List[Dict[str, Any]] = []
@@ -751,6 +942,25 @@ async def fetch_youtube_candidates_for_topic(
                         title = "".join(r.get("text", "") for r in title_runs) if title_runs else ""
                         owner_runs = vr.get("ownerText", {}).get("runs", [])
                         channel = owner_runs[0].get("text", "YouTube Educator") if owner_runs else "YouTube Educator"
+
+                        # Extract description snippet from search result card
+                        snippet_parts: List[str] = []
+                        for snip in vr.get("detailedMetadataSnippets", []) or []:
+                            for r in snip.get("snippetText", {}).get("runs", []) or []:
+                                snippet_parts.append(r.get("text", ""))
+                        for r in vr.get("descriptionSnippet", {}).get("runs", []) or []:
+                            snippet_parts.append(r.get("text", ""))
+                        snippet_text = " ".join(snippet_parts)
+
+                        # Pre-filter obvious language mismatches (e.g. known Hindi channels or Devanagari script)
+                        fast_lang = classify_text_and_channel_language(title, channel, snippet_text)
+                        if fast_lang == "hi":
+                            continue
+                        if is_bangla and fast_lang == "en":
+                            continue
+                        if not is_bangla and fast_lang == "bn":
+                            continue
+
                         views_raw = vr.get("viewCountText", {}).get("simpleText", "")
                         if not views_raw:
                             runs_v = vr.get("viewCountText", {}).get("runs", [])
@@ -761,11 +971,17 @@ async def fetch_youtube_candidates_for_topic(
 
                         view_count = parse_view_count(views_raw)
                         relevance = compute_topic_relevance(title, skill, topic)
+                        # Bonus relevance if fast_lang already positively confirmed the target language
+                        target_code = "bn" if is_bangla else "en"
+                        if fast_lang == target_code:
+                            relevance += 20
 
                         candidates.append({
                             "video_id": video_id,
                             "title": title,
                             "channel": channel,
+                            "snippet": snippet_text,
+                            "fast_lang": fast_lang,
                             "views_count": view_count,
                             "views": format_view_count(view_count, views_raw),
                             "likes": f"{min(99, max(92, 94 + (view_count // 100000)))}% liked",
@@ -774,7 +990,7 @@ async def fetch_youtube_candidates_for_topic(
                             "url": f"https://www.youtube.com/watch?v={video_id}",
                             "thumbnail": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
                         })
-                        if len(candidates) >= 12:
+                        if len(candidates) >= 14:
                             break
     except Exception:
         pass
@@ -792,56 +1008,70 @@ async def select_and_verify_topic_video(
 ) -> Tuple[Optional[Dict[str, Any]], str]:
     """
     Filters pre-fetched YouTube candidates for `topic` by uniqueness (not in used_video_ids),
-    minimum view count & topic relevance, and verifies video availability via YouTube oEmbed.
+    minimum view count & topic relevance, and verifies both oEmbed availability AND spoken audio/metadata
+    language (`captionTracks` / `defaultAudioLanguage` / `keywords` / `shortDescription`).
     """
     is_bangla = language.strip().lower() in ("bangla", "bengali", "bn", "বাংলা")
     unused = [c for c in candidates if c["video_id"] not in used_video_ids]
 
     if not unused:
         reason = (
-            f"এই টপিকের ({topic}) জন্য ইউটিউবে কোনো যাচাইকৃত ভিডিও পাওয়া যায়নি। নিচে এই টপিকের ডকুমেন্টেশন ও ওয়েবসাইট লিংক দেওয়া হলো।"
+            f"এই টপিকের ({topic}) জন্য ইউটিউবে কোনো যাচাইকৃত বাংলা ভিডিও পাওয়া যায়নি। নিচে এই টপিকের ডকুমেন্টেশন ও ওয়েবসাইট লিংক দেওয়া হলো।"
             if is_bangla
-            else f"Video isn't available for '{topic}' on YouTube — here are the exact topic documentation & website URLs below."
+            else f"Video isn't available for '{topic}' in English on YouTube — here are the exact topic documentation & website URLs below."
         )
         return None, reason
 
+    # For Bangla tutorials, allow a slightly lower view threshold (500+ views) since niche Bangla topic videos have smaller audiences
+    effective_min_views = 500 if is_bangla else min_views
     qualified = [
         c for c in unused
-        if c["views_count"] >= min_views and c["relevance"] >= 10
+        if c["views_count"] >= effective_min_views and c["relevance"] >= 10
     ]
 
     if not qualified:
         max_seen_views = max((c["views_count"] for c in unused), default=0)
-        if max_seen_views < min_views:
+        if max_seen_views < effective_min_views:
             reason = (
-                f"'{topic}' টপিকের ইউটিউব ভিডিওগুলোর ভিউ/লাইক মানদণ্ডের নিচে ({max_seen_views} views)। তাই সেরা ওয়েবসাইট ও ডকুমেন্টেশন নিচে দেওয়া হলো।"
+                f"'{topic}' টপিকের বাংলা ইউটিউব ভিডিওগুলোর ভিউ মানদণ্ডের নিচে ({max_seen_views} views)। তাই সেরা ওয়েবসাইট ও ডকুমেন্টেশন নিচে দেওয়া হলো।"
                 if is_bangla
                 else f"Video isn't available for '{topic}' (matching videos had too few views/likes: {max_seen_views:,} views). Here are the exact documentation & website URLs."
             )
         else:
             reason = (
-                f"'{topic}' টপিকের সাথে সরাসরি প্রাসঙ্গিক কোনো ভিডিও পাওয়া যায়নি। নিচে নির্ভরযোগ্য ডকুমেন্টেশন ও ওয়েবসাইট দেওয়া হলো।"
+                f"'{topic}' টপিকের সাথে সরাসরি প্রাসঙ্গিক কোনো বাংলা ভিডিও পাওয়া যায়নি। নিচে নির্ভরযোগ্য ডকুমেন্টেশন ও ওয়েবসাইট দেওয়া হলো।"
                 if is_bangla
-                else f"Video isn't available specifically for '{topic}' — here are the exact documentation & website URLs."
+                else f"Video isn't available specifically for '{topic}' in English — here are the exact documentation & website URLs."
             )
         return None, reason
 
     qualified.sort(key=lambda x: (x["relevance"], x["views_count"]), reverse=True)
 
-    # Check top 3 candidates in parallel via oEmbed for instant verification
-    top_cands = qualified[:3]
-    avail_checks = await asyncio.gather(
-        *(verify_youtube_video_available(client, c["video_id"]) for c in top_cands)
+    # Check top 5 qualified candidates in parallel for oEmbed availability AND actual spoken audio language ('bn' vs 'en' vs 'hi')
+    top_cands = qualified[:5]
+    lang_checks = await asyncio.gather(
+        *(
+            verify_video_availability_and_language(
+                client=client,
+                video_id=c["video_id"],
+                target_language=language,
+                fallback_title=c.get("title", ""),
+                fallback_channel=c.get("channel", ""),
+                fallback_snippet=c.get("snippet", ""),
+            )
+            for c in top_cands
+        )
     )
-    for cand, is_avail in zip(top_cands, avail_checks):
-        if is_avail:
+    for cand, (is_valid, detected_lang) in zip(top_cands, lang_checks):
+        if is_valid:
             used_video_ids.add(cand["video_id"])
+            cand["detected_language"] = detected_lang
             return cand, ""
 
     reason = (
-        f"'{topic}' টপিকের ভিডিওটি বর্তমানে ইউটিউবে অনুপলব্ধ (Unavailable)। নিচে এই টপিকের ওয়েবসাইট ও ডকুমেন্টেশন লিংক দেওয়া হলো।"
+        f"'{topic}' টপিকের জন্য যাচাইকৃত বাংলা অডিও ভিডিও পাওয়া যায়নি (অন্য ভাষার ভিডিও বাদ দেওয়া হয়েছে)। নিচে এই টপিকের ওয়েবসাইট ও ডকুমেন্টেশন লিংক দেওয়া হলো।"
         if is_bangla
-        else f"Video isn't available for '{topic}' (failed availability check) — here are the exact documentation & website URLs."
+        else f"Video isn't available for '{topic}' in verified English audio (non-English/Hindi videos were filtered out) — here are the exact documentation & website URLs."
     )
     return None, reason
 
