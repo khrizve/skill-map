@@ -1255,11 +1255,58 @@ def generate_ai_topic_documentation(
     }
 
 
+async def discover_available_gemini_models(client: httpx.AsyncClient, clean_key: str) -> List[str]:
+    """
+    Calls Google's ListModels endpoint for this exact API key to find which models
+    support generateContent on the user's account/tier.
+    """
+    try:
+        resp = await client.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={clean_key}",
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+        available: List[str] = []
+        for m in data.get("models", []):
+            methods = m.get("supportedGenerationMethods", [])
+            name = m.get("name", "")
+            if "generateContent" in methods and name.startswith("models/"):
+                short_name = name.replace("models/", "")
+                # Skip vision-only, embedding, audio, or TTS specialized endpoints
+                if any(skip in short_name for skip in ("tts", "image", "embedding", "aqa", "bison", "gecko", "learnlm")):
+                    continue
+                available.append(short_name)
+
+        # Prioritize fast flash/pro text models
+        def model_rank(m_name: str) -> int:
+            if "2.5-flash" in m_name and "lite" not in m_name:
+                return 0
+            if "2.5-flash-lite" in m_name:
+                return 1
+            if "2.0-flash" in m_name and "lite" not in m_name:
+                return 2
+            if "2.0-flash-lite" in m_name:
+                return 3
+            if "flash" in m_name:
+                return 4
+            if "pro" in m_name:
+                return 5
+            return 6
+
+        available.sort(key=model_rank)
+        return available
+    except Exception:
+        return []
+
+
 async def call_gemini_json(prompt: str, api_key: str, model: str = "gemini-2.5-flash") -> Optional[Dict[str, Any]]:
     if not api_key:
         return None
 
-    models_to_try = [model, "gemini-2.5-flash", "gemini-2.0-flash"]
+    clean_key = api_key.strip().strip('"').strip("'")
+    models_to_try = [model, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     seen = set()
     unique_models = [m for m in models_to_try if not (m in seen or seen.add(m))]
 
@@ -1273,7 +1320,25 @@ async def call_gemini_json(prompt: str, api_key: str, model: str = "gemini-2.5-f
 
     async with httpx.AsyncClient(timeout=40.0) as client:
         for m in unique_models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={clean_key}"
+            try:
+                resp = await client.post(url, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    candidates = data.get("candidates", [])
+                    if candidates:
+                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                        if text:
+                            return json.loads(text)
+            except Exception:
+                continue
+
+        # Dynamic model discovery fallback
+        discovered = await discover_available_gemini_models(client, clean_key)
+        for m in discovered:
+            if m in unique_models:
+                continue
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={clean_key}"
             try:
                 resp = await client.post(url, json=payload)
                 if resp.status_code == 200:
@@ -1288,11 +1353,16 @@ async def call_gemini_json(prompt: str, api_key: str, model: str = "gemini-2.5-f
     return None
 
 
-async def call_gemini_text(prompt: str, api_key: str, model: str = "gemini-2.5-flash") -> Optional[str]:
+async def call_gemini_text(
+    prompt: str,
+    api_key: str,
+    model: str = "gemini-2.5-flash",
+) -> Tuple[Optional[str], Optional[str]]:
     if not api_key:
-        return None
+        return None, "No API key provided"
 
-    models_to_try = [model, "gemini-2.5-flash", "gemini-2.0-flash"]
+    clean_key = api_key.strip().strip('"').strip("'")
+    models_to_try = [model, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     seen = set()
     unique_models = [m for m in models_to_try if not (m in seen or seen.add(m))]
 
@@ -1303,9 +1373,10 @@ async def call_gemini_text(prompt: str, api_key: str, model: str = "gemini-2.5-f
         },
     }
 
+    errors_by_model: List[str] = []
     async with httpx.AsyncClient(timeout=35.0) as client:
         for m in unique_models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={clean_key}"
             try:
                 resp = await client.post(url, json=payload)
                 if resp.status_code == 200:
@@ -1314,10 +1385,51 @@ async def call_gemini_text(prompt: str, api_key: str, model: str = "gemini-2.5-f
                     if candidates:
                         text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                         if text:
-                            return text
+                            return text, None
+                else:
+                    try:
+                        err_json = resp.json()
+                        msg = err_json.get("error", {}).get("message") or f"HTTP {resp.status_code}"
+                    except Exception:
+                        msg = f"HTTP {resp.status_code}"
+                    # Keep non-404 errors prioritized so quota/auth errors aren't overwritten by a 404 on an older model
+                    if resp.status_code != 404:
+                        errors_by_model.insert(0, f"{m} ({resp.status_code}): {msg}")
+                    else:
+                        errors_by_model.append(f"{m} (404): {msg}")
+                    if resp.status_code in (400, 401, 403) and "api key" in msg.lower():
+                        return None, errors_by_model[0]
+            except Exception as exc:
+                errors_by_model.append(f"{m}: {exc}")
+                continue
+
+        # If none of the default models succeeded, dynamically query ListModels for this key
+        discovered = await discover_available_gemini_models(client, clean_key)
+        for m in discovered[:5]:
+            if m in unique_models:
+                continue
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={clean_key}"
+            try:
+                resp = await client.post(url, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    candidates = data.get("candidates", [])
+                    if candidates:
+                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                        if text:
+                            return text, None
+                else:
+                    try:
+                        err_json = resp.json()
+                        msg = err_json.get("error", {}).get("message") or f"HTTP {resp.status_code}"
+                    except Exception:
+                        msg = f"HTTP {resp.status_code}"
+                    if resp.status_code != 404:
+                        errors_by_model.insert(0, f"{m} ({resp.status_code}): {msg}")
             except Exception:
                 continue
-    return None
+
+    return None, (errors_by_model[0] if errors_by_model else "All Gemini models failed")
 
 
 def build_deterministic_topic_roadmap(skill: str, level: str, days: int, goal: str) -> List[Dict[str, Any]]:
@@ -1729,30 +1841,130 @@ Learner: {user_message}
 
 Keep your explanation concise, practical, focused on today's exact topic, and include a short code example if relevant."""
 
+    api_error: Optional[str] = None
     if api_key:
-        reply = await call_gemini_text(prompt, api_key=api_key, model=model)
+        reply, api_error = await call_gemini_text(prompt, api_key=api_key, model=model)
         if reply:
             return reply
 
     topic_name = (current_day_obj.get("topic") or current_day_obj.get("title", skill)) if current_day_obj else skill
     ai_doc = (current_day_obj or {}).get("ai_generated_docs", {})
     code_ex = ai_doc.get("code_example", "")
-    subtopics = (current_day_obj or {}).get("key_concepts", [])
+    subtopics = (current_day_obj or {}).get("key_concepts", []) or [topic_name]
+    objective = (current_day_obj or {}).get("objective", f"Master {topic_name}")
+    practice = (current_day_obj or {}).get("practice_challenge", {}) or {}
+    practice_desc = practice.get("description") or f"Write a program practicing {topic_name}."
+
+    msg_low = user_message.lower()
+    is_quiz_req = any(k in msg_low for k in ("quiz", "question", "mcq", "test me", "কুইজ"))
+    is_hint_req = any(k in msg_low for k in ("hint", "solution", "lab", "task", "সমাধান", "হিন্ট"))
+    is_explain_req = any(k in msg_low for k in ("explain", "summary", "overview", "বুঝিয়ে", "ব্যাখ্যা"))
+
+    err_footer = ""
+    if api_error:
+        err_footer = (
+            f"\n\n> ⚠️ **Gemini API Notice:** `{api_error}` — showing built-in tutor response."
+            if not is_bangla
+            else f"\n\n> ⚠️ **Gemini API বার্তা:** `{api_error}` — বিল্ট-ইন টিউটর উত্তর দেখানো হচ্ছে।"
+        )
+    elif not api_key:
+        err_footer = (
+            "\n\n> 💡 *Tip: Add a valid Google Gemini API Key (`AIza...`) in the top bar for live custom AI answers.*"
+            if not is_bangla
+            else "\n\n> 💡 *টিপস: লাইভ কাস্টম AI উত্তরের জন্য উপরে **API Key** বাটনে বৈধ Google Gemini API Key (`AIza...`) যোগ করো।*"
+        )
+
+    if is_quiz_req:
+        c1 = subtopics[0]
+        c2 = subtopics[1] if len(subtopics) > 1 else topic_name
+        c3 = subtopics[2] if len(subtopics) > 2 else f"{skill} syntax"
+        if is_bangla:
+            return (
+                f"### 🎯 কুইজ: {topic_name} (Day {active_day or 1})\n\n"
+                f"**প্রশ্ন ১:** `{skill}`-এ **{c1}**-এর প্রধান কাজ কী?\n"
+                f"- A) {objective}\n"
+                f"- B) শুধুমাত্র কমেন্ট লেখা\n"
+                f"- C) প্রোগ্রাম বন্ধ করা\n\n"
+                f"**প্রশ্ন ২:** নিচের কোন ধারণাটি **{topic_name}**-এর সাথে সরাসরি সম্পর্কিত?\n"
+                f"- A) `{c2}` এবং `{c3}`\n"
+                f"- B) হার্ডওয়্যার ড্রাইভার ইনস্টলেশন\n"
+                f"- C) ডাটাবেস সার্ভার রিস্টার্ট\n\n"
+                f"**উত্তর:** ১ → **A**, ২ → **A**"
+                + err_footer
+            )
+        return (
+            f"### 🎯 Quick 2-Question Quiz: {topic_name}\n\n"
+            f"**Q1. What is the primary purpose of `{c1}` in {skill}?**\n"
+            f"- A) {objective}\n"
+            f"- B) It only formats comments at compile time\n"
+            f"- C) It terminates the runtime process immediately\n\n"
+            f"**Q2. When working with `{topic_name}`, which concepts should you combine for clean `{skill}` code?**\n"
+            f"- A) `{c2}` and `{c3}`\n"
+            f"- B) Uninitialized raw memory pointers only\n"
+            f"- C) Hardcoding every output without variables\n\n"
+            f"**Answer Key:** Q1 → **A** | Q2 → **A** — Reply with your own code attempt or ask about any option!"
+            + err_footer
+        )
+
+    if is_hint_req:
+        if is_bangla:
+            return (
+                f"### 💻 প্র্যাকটিস ল্যাব হিন্ট ও সমাধান: {topic_name}\n\n"
+                f"**আজকের টাস্ক:** {practice_desc}\n\n"
+                f"**ধাপে ধাপে সমাধান কৌশল:**\n"
+                f"1. প্রথমে `{subtopics[0]}` ব্যবহার করে প্রয়োজনীয় ইনপুট বা ভেরিয়েবল তৈরি করো।\n"
+                f"2. এরপর `{subtopics[1] if len(subtopics) > 1 else topic_name}` প্রয়োগ করে মূল লজিকটি সাজাও।\n"
+                f"3. নিচের রেফারেন্স কোডটি রান করে নিজের সমাধানের সাথে মিলিয়ে দেখো:\n\n"
+                + (f"```\n{code_ex}\n```" if code_ex else "")
+                + err_footer
+            )
+        return (
+            f"### 💻 Daily Lab Hint & Reference Solution: {topic_name}\n\n"
+            f"**Today's Task:** {practice_desc}\n\n"
+            f"**Step-by-Step Approach:**\n"
+            f"1. Start by setting up `{subtopics[0]}` with clear variable names.\n"
+            f"2. Apply `{subtopics[1] if len(subtopics) > 1 else topic_name}` to handle the core logic and edge cases.\n"
+            f"3. Use this runnable reference pattern as your starting point:\n\n"
+            + (f"```\n{code_ex}\n```" if code_ex else "")
+            + err_footer
+        )
+
+    if is_explain_req:
+        bullets = "\n".join([f"- **{s}**: Core building block for `{topic_name}` in `{skill}`." for s in subtopics])
+        if is_bangla:
+            bn_bullets = "\n".join([f"- **{s}**: `{topic_name}`-এর একটি গুরুত্বপূর্ণ অংশ।" for s in subtopics])
+            return (
+                f"### ✨ সহজ ব্যাখ্যা: {topic_name} ({level})\n\n"
+                f"**আজকের লক্ষ্য:** {objective}\n\n"
+                f"#### মূল বিষয়বস্তু:\n{bn_bullets}\n\n"
+                f"#### উদাহরণ কোড:\n"
+                + (f"```\n{code_ex}\n```" if code_ex else "")
+                + err_footer
+            )
+        return (
+            f"### ✨ Day {active_day or 1} Concept Breakdown: {topic_name}\n\n"
+            f"**Objective:** {objective}\n\n"
+            f"#### Key Subtopics Covered\n{bullets}\n\n"
+            f"#### Practical Example\n"
+            + (f"```\n{code_ex}\n```" if code_ex else "")
+            + err_footer
+        )
 
     if is_bangla:
         return (
-            f"**{topic_name} ({level})**\n\n"
-            f"তোমার প্রশ্ন: *\"{user_message}\"*\n\n"
-            f"**মূল বিষয়সমূহ:** {', '.join(subtopics) if subtopics else topic_name}\n\n"
-            + (f"```\n{code_ex}\n```\n\n" if code_ex else "")
-            + f"উপরের কোড উদাহরণটি রান করে `{topic_name}` অনুশীলন করো। লাইভ কাস্টম AI উত্তরের জন্য উপরে **API Key** বাটনে তোমার Gemini API Key যোগ করতে পারো।"
+            f"### {topic_name} ({level})\n\n"
+            f"তোমার প্রশ্ন: **\"{user_message}\"**\n\n"
+            f"- **আজকের লক্ষ্য:** {objective}\n"
+            f"- **মূল ধারণাসমূহ:** {', '.join(subtopics)}\n\n"
+            + (f"```\n{code_ex}\n```" if code_ex else "")
+            + err_footer
         )
 
     return (
-        f"**{topic_name} ({level})**\n\n"
+        f"### {topic_name} ({level})\n\n"
         f"Regarding **\"{user_message}\"**:\n"
-        f"- **Key Concepts for Today:** {', '.join(subtopics) if subtopics else topic_name}\n"
-        f"- **Objective:** {(current_day_obj or {}).get('objective', f'Master {topic_name}')}\n\n"
-        + (f"```\n{code_ex}\n```\n\n" if code_ex else "")
-        + f"> Tip: Add your **AI API Key** in the top bar for live interactive Q&A and custom quizzes!"
+        f"- **Key Concepts for Today:** {', '.join(subtopics)}\n"
+        f"- **Objective:** {objective}\n\n"
+        + (f"```\n{code_ex}\n```" if code_ex else "")
+        + err_footer
     )

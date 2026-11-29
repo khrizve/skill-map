@@ -40,6 +40,7 @@ import {
   getStoredGeminiKey,
   setStoredGeminiKey,
 } from './api';
+import MarkdownText from './MarkdownText';
 
 const POPULAR_SKILLS = [
   { name: 'Python', badge: 'AI & Backend' },
@@ -2007,14 +2008,14 @@ export default function App() {
 
                             {isAiDoc && res.content && (
                               <div
-                                className="mt-2.5 p-3 rounded-xl border text-xs whitespace-pre-wrap leading-relaxed"
+                                className="mt-2.5 p-3 rounded-xl border text-xs leading-relaxed"
                                 style={{
                                   backgroundColor: 'var(--bg-input)',
                                   borderColor: 'var(--border-subtle)',
                                   color: 'var(--text-primary)',
                                 }}
                               >
-                                {res.content}
+                                <MarkdownText content={res.content} />
                               </div>
                             )}
 
@@ -2084,10 +2085,10 @@ export default function App() {
                         </span>
                       </summary>
                       <div
-                        className="mt-3 pt-3 border-t text-xs whitespace-pre-wrap leading-relaxed"
+                        className="mt-3 pt-3 border-t text-xs leading-relaxed"
                         style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
                       >
-                        {currentDayObj.ai_generated_docs.content}
+                        <MarkdownText content={currentDayObj.ai_generated_docs.content} />
                       </div>
                     </details>
                   )}
@@ -2238,7 +2239,7 @@ export default function App() {
                 return (
                   <div key={idx} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
                     <div
-                      className="max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap border"
+                      className="max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed border"
                       style={
                         isUser
                           ? {
@@ -2254,7 +2255,7 @@ export default function App() {
                             }
                       }
                     >
-                      {msg.content}
+                      {isUser ? msg.content : <MarkdownText content={msg.content} />}
                     </div>
                   </div>
                 );
