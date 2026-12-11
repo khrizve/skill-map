@@ -1,10 +1,185 @@
 import os
 import re
 import json
+import time
 import asyncio
 import urllib.parse
+from pathlib import Path
 from typing import List, Dict, Any, Optional, Set, Tuple
 import httpx
+from dotenv import dotenv_values, load_dotenv
+
+_BACKEND_DIR = Path(__file__).resolve().parent
+_ROOT_ENV_PATH = _BACKEND_DIR.parent / ".env"
+_BACKEND_ENV_PATH = _BACKEND_DIR / ".env"
+
+load_dotenv(_ROOT_ENV_PATH)
+load_dotenv(_BACKEND_ENV_PATH)
+
+DEFAULT_AI_MODELS: List[Dict[str, str]] = [
+    {
+        "id": "gemini-2.5-flash",
+        "label": "Gemini 2.5 Flash",
+        "badge": "Balanced",
+        "description": "Fast reasoning & structured curriculum generation",
+    },
+    {
+        "id": "gemini-2.5-pro",
+        "label": "Gemini 2.5 Pro",
+        "badge": "Pro",
+        "description": "Deep reasoning for complex topics & coding labs",
+    },
+    {
+        "id": "gemini-2.5-flash-lite",
+        "label": "Gemini 2.5 Flash-Lite",
+        "badge": "Ultra Fast",
+        "description": "Lowest latency & lightweight tutor responses",
+    },
+    {
+        "id": "gemini-2.0-flash",
+        "label": "Gemini 2.0 Flash",
+        "badge": "Stable",
+        "description": "Reliable general-purpose course & chat model",
+    },
+    {
+        "id": "gemini-2.0-flash-lite",
+        "label": "Gemini 2.0 Flash-Lite",
+        "badge": "Lite",
+        "description": "High-speed quota-friendly responses",
+    },
+]
+
+_ACTIVE_MODEL_OVERRIDE: Optional[str] = None
+_DISCOVERED_MODELS_CACHE: Tuple[float, str, List[str]] = (0.0, "", [])
+
+
+def _read_merged_env() -> Dict[str, str]:
+    merged: Dict[str, str] = {}
+    if _ROOT_ENV_PATH.exists():
+        for k, v in dotenv_values(_ROOT_ENV_PATH).items():
+            if k and v is not None:
+                merged[k] = v
+    if _BACKEND_ENV_PATH.exists():
+        for k, v in dotenv_values(_BACKEND_ENV_PATH).items():
+            if k and v is not None:
+                merged[k] = v
+    return merged
+
+
+def get_env_api_key() -> str:
+    """Reads GEMINI_API_KEY (or GOOGLE_API_KEY fallback) strictly from .env / server environment."""
+    env_map = _read_merged_env()
+    raw = (
+        env_map.get("GEMINI_API_KEY")
+        or env_map.get("GOOGLE_API_KEY")
+        or os.getenv("GEMINI_API_KEY")
+        or os.getenv("GOOGLE_API_KEY")
+        or ""
+    )
+    return raw.strip().strip('"').strip("'")
+
+
+def get_env_default_model() -> str:
+    env_map = _read_merged_env()
+    raw = env_map.get("GEMINI_MODEL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+    cleaned = raw.strip().strip('"').strip("'")
+    return cleaned or "gemini-2.5-flash"
+
+
+def get_active_model() -> str:
+    return _ACTIVE_MODEL_OVERRIDE or get_env_default_model()
+
+
+def set_active_model(model_id: str) -> str:
+    global _ACTIVE_MODEL_OVERRIDE
+    cleaned = (model_id or "").strip()
+    if cleaned.startswith("models/"):
+        cleaned = cleaned.replace("models/", "", 1)
+    if cleaned:
+        _ACTIVE_MODEL_OVERRIDE = cleaned
+    return get_active_model()
+
+
+def format_model_label(model_id: str) -> str:
+    parts = model_id.replace("models/", "").split("-")
+    formatted = []
+    for p in parts:
+        low = p.lower()
+        if low == "gemini":
+            formatted.append("Gemini")
+        elif low == "pro":
+            formatted.append("Pro")
+        elif low == "flash":
+            formatted.append("Flash")
+        elif low == "lite":
+            formatted.append("Lite")
+        elif low == "preview":
+            formatted.append("Preview")
+        else:
+            formatted.append(p)
+    return " ".join(formatted)
+
+
+async def list_supported_ai_models() -> Dict[str, Any]:
+    """
+    Returns available AI models (built-in presets + any custom models from .env + live canonical models)
+    along with the currently active model and whether GEMINI_API_KEY is configured in .env.
+    """
+    global _DISCOVERED_MODELS_CACHE
+    api_key = get_env_api_key()
+    env_map = _read_merged_env()
+    active = get_active_model()
+
+    catalog: List[Dict[str, str]] = [dict(m) for m in DEFAULT_AI_MODELS]
+    seen_ids: Set[str] = {m["id"] for m in catalog}
+
+    def add_custom_model(m_id: str, badge: str = "Custom", desc: str = "Configured in .env"):
+        clean_id = m_id.strip().replace("models/", "")
+        if not clean_id or clean_id in seen_ids:
+            return
+        seen_ids.add(clean_id)
+        catalog.append({
+            "id": clean_id,
+            "label": format_model_label(clean_id),
+            "badge": badge,
+            "description": desc,
+        })
+
+    # Include custom GEMINI_MODELS (comma-separated) or GEMINI_MODEL from .env
+    raw_custom_list = env_map.get("GEMINI_MODELS") or os.getenv("GEMINI_MODELS") or ""
+    for entry in raw_custom_list.split(","):
+        if entry.strip():
+            add_custom_model(entry.strip(), badge="Configured", desc="Loaded from GEMINI_MODELS in .env")
+
+    add_custom_model(get_env_default_model(), badge="Default", desc="Loaded from GEMINI_MODEL in .env")
+    add_custom_model(active, badge="Active", desc="Currently selected AI model")
+
+    # Optionally enrich with canonical Gemini models discovered from the .env API key (cached 5 mins)
+    if api_key:
+        now = time.time()
+        cached_ts, cached_key, cached_list = _DISCOVERED_MODELS_CACHE
+        if cached_key == api_key and (now - cached_ts) < 300:
+            discovered = cached_list
+        else:
+            async with httpx.AsyncClient(timeout=6.0) as client:
+                discovered = await discover_available_gemini_models(client, api_key)
+            _DISCOVERED_MODELS_CACHE = (now, api_key, discovered)
+
+        for d_id in discovered:
+            # Only surface clean canonical Gemini family aliases (skip dated snapshots / experimental variants)
+            if not d_id.startswith("gemini-"):
+                continue
+            if any(tag in d_id for tag in ("-001", "-002", "-exp", "-latest", "thinking", "computer-use", "robotics")):
+                continue
+            if re.search(r"-\d{2}-\d{2}$", d_id) or re.search(r"-\d{4,}$", d_id):
+                continue
+            add_custom_model(d_id, badge="Available", desc="Discovered from Gemini API")
+
+    return {
+        "active_model": active,
+        "env_key_configured": bool(api_key),
+        "models": catalog,
+    }
 
 
 # Minimum views threshold to consider a YouTube video high-quality for a topic
@@ -1591,7 +1766,7 @@ async def generate_learning_module(
     daily_hours: str = "2 hours",
     goal: str = "",
     language: str = "English",
-    user_api_key: Optional[str] = None,
+    model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     4-Stage Topic-Wise Learning Module Pipeline:
@@ -1604,8 +1779,8 @@ async def generate_learning_module(
       Stage 4: If external resources are missing (or as an embedded study reference), generate AI documentation
                for that exact topic with explanation, subtopics, and code example.
     """
-    api_key = (user_api_key or os.getenv("GEMINI_API_KEY", "")).strip()
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    api_key = get_env_api_key()
+    selected_model = (model or get_active_model()).strip()
 
     skill_clean = skill.strip()
     level_clean = level.strip().capitalize()
@@ -1621,7 +1796,7 @@ async def generate_learning_module(
         goal=goal,
         language=lang_label,
         api_key=api_key,
-        model=model,
+        model=selected_model,
     )
 
     topic_plan: List[Dict[str, Any]] = []
@@ -1785,6 +1960,7 @@ async def generate_learning_module(
             if is_bangla
             else f"{days}-day topic-by-topic {skill_clean} ({level_clean}) roadmap with verified topic videos, exact documentation URLs, and AI topic guides."
         ),
+        "ai_model": selected_model,
         "days_plan": days_list,
     }
 
@@ -1794,10 +1970,10 @@ async def chat_with_tutor(
     user_message: str,
     active_day: Optional[int] = None,
     chat_history: Optional[List[Dict[str, str]]] = None,
-    user_api_key: Optional[str] = None,
+    model: Optional[str] = None,
 ) -> str:
-    api_key = (user_api_key or os.getenv("GEMINI_API_KEY", "")).strip()
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    api_key = get_env_api_key()
+    selected_model = (model or get_active_model()).strip()
 
     skill = module_data.get("skill", "the topic")
     level = module_data.get("level", "Beginner")
@@ -1843,7 +2019,7 @@ Keep your explanation concise, practical, focused on today's exact topic, and in
 
     api_error: Optional[str] = None
     if api_key:
-        reply, api_error = await call_gemini_text(prompt, api_key=api_key, model=model)
+        reply, api_error = await call_gemini_text(prompt, api_key=api_key, model=selected_model)
         if reply:
             return reply
 
@@ -1869,9 +2045,9 @@ Keep your explanation concise, practical, focused on today's exact topic, and in
         )
     elif not api_key:
         err_footer = (
-            "\n\n> 💡 *Tip: Add a valid Google Gemini API Key (`AIza...`) in the top bar for live custom AI answers.*"
+            "\n\n> 💡 *Tip: Set `GEMINI_API_KEY` in `backend/.env` for live custom AI answers.*"
             if not is_bangla
-            else "\n\n> 💡 *টিপস: লাইভ কাস্টম AI উত্তরের জন্য উপরে **API Key** বাটনে বৈধ Google Gemini API Key (`AIza...`) যোগ করো।*"
+            else "\n\n> 💡 *টিপস: লাইভ কাস্টম AI উত্তরের জন্য `backend/.env` ফাইলে `GEMINI_API_KEY` যোগ করো।*"
         )
 
     if is_quiz_req:

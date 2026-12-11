@@ -12,21 +12,21 @@ export function setStoredToken(token) {
   }
 }
 
-export function getStoredGeminiKey() {
-  return localStorage.getItem('skillmap_gemini_key') || '';
+export function getStoredModel() {
+  return localStorage.getItem('skillmap_ai_model') || '';
 }
 
-export function setStoredGeminiKey(key) {
-  if (key) {
-    localStorage.setItem('skillmap_gemini_key', key.trim());
+export function setStoredModel(model) {
+  if (model) {
+    localStorage.setItem('skillmap_ai_model', model.trim());
   } else {
-    localStorage.removeItem('skillmap_gemini_key');
+    localStorage.removeItem('skillmap_ai_model');
   }
 }
 
 async function request(path, options = {}) {
   const token = getStoredToken();
-  const geminiKey = getStoredGeminiKey();
+  const selectedModel = getStoredModel();
 
   const headers = {
     'Content-Type': 'application/json',
@@ -36,8 +36,8 @@ async function request(path, options = {}) {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  if (geminiKey) {
-    headers['X-Gemini-Api-Key'] = geminiKey;
+  if (selectedModel) {
+    headers['X-AI-Model'] = selectedModel;
   }
 
   const res = await fetch(`${API_BASE}${path}`, {
@@ -54,6 +54,8 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request('/health'),
+  getModels: () => request('/models'),
+  selectModel: (model) => request('/models/select', { method: 'POST', body: JSON.stringify({ model }) }),
   register: (payload) => request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
   login: (payload) => request('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   me: () => request('/auth/me'),

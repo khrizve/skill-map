@@ -18,8 +18,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Optional: copy .env.example to .env and add your GEMINI_API_KEY
-# (You can also paste your Gemini API key directly in the Web UI!)
+# Copy .env.example to .env and add your GEMINI_API_KEY
 cp .env.example .env
 
 uvicorn main:app --reload --port 8000
@@ -33,3 +32,23 @@ npm run dev
 ```
 
 Open **http://localhost:5173** in your browser.
+
+---
+
+## Deploying to Render
+
+This project is pre-configured to run as a **single unified Render Web Service** (FastAPI serves both `/api` and the compiled React SPA) backed by **Render PostgreSQL**.
+
+### Option A: 1-Click Render Blueprint (`render.yaml`)
+1. Commit and push the repository to GitHub (`https://github.com/khrizve/skill-map`).
+2. In the [Render Dashboard](https://dashboard.render.com/), click **New +** → **Blueprint** and select your `skill-map` repository.
+3. Render automatically provisions the `skillmap-db` PostgreSQL database and `skillmap-ai` Docker web service, and prompts you for `GEMINI_API_KEY`.
+
+### Option B: Manual Render Web Service
+1. (Optional) Create a **Render PostgreSQL** instance and copy its **Internal Database URL**.
+2. Click **New +** → **Web Service**, connect your repo, and choose **Docker** as the Runtime.
+3. Under **Environment Variables**, set:
+   - `GEMINI_API_KEY`: your Google Gemini API key
+   - `GEMINI_MODEL`: `gemini-2.5-flash`
+   - `JWT_SECRET_KEY`: any strong random secret string
+   - `DATABASE_URL`: your Render PostgreSQL URL (if omitted, falls back to SQLite)

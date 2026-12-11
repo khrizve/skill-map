@@ -1,15 +1,25 @@
 import os
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from fastapi import FastAPI, Depends, HTTPException, Header, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from database import init_db, get_db, User, LearningModule
+from database import init_db, get_db, User, LearningModule, IS_POSTGRES
 from auth import hash_password, verify_password, create_access_token, get_current_user
-from ai_engine import generate_learning_module, chat_with_tutor
+from ai_engine import (
+    generate_learning_module,
+    chat_with_tutor,
+    get_env_api_key,
+    get_active_model,
+    set_active_model,
+    list_supported_ai_models,
+)
 
 app = FastAPI(
     title="SkillMap AI API",
@@ -55,6 +65,7 @@ class GenerateModuleRequest(BaseModel):
     days: int = Field(..., ge=1, le=60, examples=[7])
     daily_hours: str = Field(default="2 hours", examples=["2 hours"])
     goal: str = Field(default="", max_length=500)
+    model: Optional[str] = None
 
 
 class ProgressUpdateRequest(BaseModel):
@@ -67,6 +78,11 @@ class ProgressUpdateRequest(BaseModel):
 class TutorChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
     active_day: Optional[int] = 1
+    model: Optional[str] = None
+
+
+class SelectModelRequest(BaseModel):
+    model: str = Field(..., min_length=2, max_length=120)
 
 
 # -------------------- Helper Serializer --------------------
@@ -105,13 +121,25 @@ def serialize_module(mod: LearningModule, include_details: bool = True) -> Dict[
 
 @app.get("/api/health")
 def health_check():
-    has_env_key = bool(os.getenv("GEMINI_API_KEY", "").strip())
+    has_env_key = bool(get_env_api_key())
     return {
         "status": "ok",
         "service": "SkillMap AI Backend",
         "gemini_env_configured": has_env_key,
-        "database": "SQLite (SQLAlchemy ORM - PostgreSQL Ready)",
+        "active_model": get_active_model(),
+        "database": "PostgreSQL" if IS_POSTGRES else "SQLite",
     }
+
+
+@app.get("/api/models")
+async def get_ai_models():
+    return await list_supported_ai_models()
+
+
+@app.post("/api/models/select")
+async def select_ai_model(req: SelectModelRequest):
+    set_active_model(req.model)
+    return await list_supported_ai_models()
 
 
 # -------------------- Auth Endpoints --------------------
@@ -167,8 +195,9 @@ async def create_and_generate_module(
     req: GenerateModuleRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    x_gemini_api_key: Optional[str] = Header(default=None),
+    x_ai_model: Optional[str] = Header(default=None),
 ):
+    chosen_model = (req.model or x_ai_model or get_active_model()).strip()
     curriculum = await generate_learning_module(
         skill=req.skill,
         level=req.level,
@@ -176,7 +205,7 @@ async def create_and_generate_module(
         daily_hours=req.daily_hours,
         goal=req.goal,
         language=req.language,
-        user_api_key=x_gemini_api_key,
+        model=chosen_model,
     )
 
     initial_progress = {
@@ -288,7 +317,7 @@ async def tutor_chat(
     req: TutorChatRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    x_gemini_api_key: Optional[str] = Header(default=None),
+    x_ai_model: Optional[str] = Header(default=None),
 ):
     mod = (
         db.query(LearningModule)
@@ -297,6 +326,8 @@ async def tutor_chat(
     )
     if not mod:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Learning module not found")
+
+    chosen_model = (req.model or x_ai_model or get_active_model()).strip()
 
     history = list(mod.chat_history or [])
     user_entry = {
@@ -312,13 +343,14 @@ async def tutor_chat(
         user_message=req.message.strip(),
         active_day=req.active_day,
         chat_history=history,
-        user_api_key=x_gemini_api_key,
+        model=chosen_model,
     )
 
     assistant_entry = {
         "role": "assistant",
         "content": reply_text,
         "day": req.active_day,
+        "model": chosen_model,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     history.append(assistant_entry)
@@ -352,3 +384,32 @@ def delete_module(
     db.delete(mod)
     db.commit()
     return {"status": "deleted", "id": module_id}
+
+
+# -------------------- Static Frontend Serving (Production / Render) --------------------
+
+_FRONTEND_DIST = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
+
+if (_FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="frontend-assets")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_spa_frontend(full_path: str):
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API endpoint not found")
+
+    index_file = _FRONTEND_DIST / "index.html"
+    if not index_file.is_file():
+        return {
+            "service": "SkillMap AI API",
+            "docs": "/docs",
+            "health": "/api/health",
+        }
+
+    if full_path:
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if candidate.is_relative_to(_FRONTEND_DIST) and candidate.is_file():
+            return FileResponse(str(candidate))
+
+    return FileResponse(str(index_file))

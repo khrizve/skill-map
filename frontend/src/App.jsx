@@ -10,7 +10,7 @@ import {
   Plus,
   Trash2,
   LogOut,
-  KeyRound,
+  ChevronDown,
   ChevronRight,
   Play,
   ExternalLink,
@@ -42,10 +42,43 @@ import {
   api,
   getStoredToken,
   setStoredToken,
-  getStoredGeminiKey,
-  setStoredGeminiKey,
+  getStoredModel,
+  setStoredModel,
 } from './api';
 import MarkdownText from './MarkdownText';
+
+const FALLBACK_MODELS = [
+  {
+    id: 'gemini-2.5-flash',
+    label: 'Gemini 2.5 Flash',
+    badge: 'Balanced',
+    description: 'Fast reasoning & structured curriculum generation',
+  },
+  {
+    id: 'gemini-2.5-pro',
+    label: 'Gemini 2.5 Pro',
+    badge: 'Pro',
+    description: 'Deep reasoning for complex topics & coding labs',
+  },
+  {
+    id: 'gemini-2.5-flash-lite',
+    label: 'Gemini 2.5 Flash-Lite',
+    badge: 'Ultra Fast',
+    description: 'Lowest latency & lightweight tutor responses',
+  },
+  {
+    id: 'gemini-2.0-flash',
+    label: 'Gemini 2.0 Flash',
+    badge: 'Stable',
+    description: 'Reliable general-purpose course & chat model',
+  },
+  {
+    id: 'gemini-2.0-flash-lite',
+    label: 'Gemini 2.0 Flash-Lite',
+    badge: 'Lite',
+    description: 'High-speed quota-friendly responses',
+  },
+];
 
 const POPULAR_SKILLS = [
   { name: 'Python', badge: 'AI & Backend' },
@@ -116,10 +149,12 @@ export default function App() {
   const [noteDraft, setNoteDraft] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
 
-  // AI Model API Key modal state
-  const [showKeyModal, setShowKeyModal] = useState(false);
-  const [geminiKeyInput, setGeminiKeyInput] = useState(getStoredGeminiKey());
+  // AI Model Switcher state (API key is loaded strictly from backend .env)
+  const [aiModels, setAiModels] = useState(FALLBACK_MODELS);
+  const [selectedModel, setSelectedModel] = useState(() => getStoredModel() || 'gemini-2.5-flash');
+  const [showModelMenu, setShowModelMenu] = useState(false);
   const [backendHasKey, setBackendHasKey] = useState(false);
+  const modelMenuRef = useRef(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -127,9 +162,45 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    api.health()
-      .then((res) => setBackendHasKey(Boolean(res.gemini_env_configured)))
-      .catch(() => {});
+    const handleClickOutside = (e) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target)) {
+        setShowModelMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    // Clean up any legacy browser-stored API key
+    localStorage.removeItem('skillmap_gemini_key');
+
+    api.getModels()
+      .then((res) => {
+        if (Array.isArray(res.models) && res.models.length > 0) {
+          setAiModels(res.models);
+        }
+        setBackendHasKey(Boolean(res.env_key_configured));
+
+        const stored = getStoredModel();
+        const resolvedModel = stored || res.active_model || 'gemini-2.5-flash';
+        setSelectedModel(resolvedModel);
+        setStoredModel(resolvedModel);
+        if (stored && stored !== res.active_model) {
+          api.selectModel(stored).catch(() => {});
+        }
+      })
+      .catch(() => {
+        api.health()
+          .then((res) => {
+            setBackendHasKey(Boolean(res.gemini_env_configured));
+            if (res.active_model && !getStoredModel()) {
+              setSelectedModel(res.active_model);
+              setStoredModel(res.active_model);
+            }
+          })
+          .catch(() => {});
+      });
 
     const token = getStoredToken();
     if (!token) {
@@ -247,6 +318,7 @@ export default function App() {
       const created = await api.generateModule({
         ...genForm,
         days: Number(genForm.days) || 7,
+        model: selectedModel,
       });
       const updatedList = await api.listModules();
       setModules(updatedList);
@@ -338,6 +410,7 @@ export default function App() {
       const res = await api.chatTutor(activeModule.id, {
         message: textToSend,
         active_day: activeDay,
+        model: selectedModel,
       });
       setActiveModule((prev) => ({
         ...prev,
@@ -350,10 +423,21 @@ export default function App() {
     }
   };
 
-  const saveGeminiKey = (e) => {
-    e.preventDefault();
-    setStoredGeminiKey(geminiKeyInput);
-    setShowKeyModal(false);
+  const handleSelectModel = async (modelId) => {
+    setSelectedModel(modelId);
+    setStoredModel(modelId);
+    setShowModelMenu(false);
+    try {
+      const res = await api.selectModel(modelId);
+      if (Array.isArray(res.models) && res.models.length > 0) {
+        setAiModels(res.models);
+      }
+      if (typeof res.env_key_configured === 'boolean') {
+        setBackendHasKey(res.env_key_configured);
+      }
+    } catch {
+      // Keep local selection active even if backend sync fails transiently
+    }
   };
 
   const ThemePicker = () => {
@@ -685,7 +769,12 @@ export default function App() {
   const currentDayObj = daysPlan.find((d) => d.day === activeDay) || daysPlan[0] || null;
   const completedDays = activeModule?.progress?.completed_days || [];
   const completedResources = activeModule?.progress?.completed_resources || [];
-  const hasGeminiKey = Boolean(getStoredGeminiKey()) || backendHasKey;
+  const activeModelObj =
+    aiModels.find((m) => m.id === selectedModel) || {
+      id: selectedModel,
+      label: selectedModel,
+      badge: 'Active',
+    };
 
   return (
     <div className="min-h-screen flex flex-col" style={{ backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)' }}>
@@ -750,19 +839,135 @@ export default function App() {
         <div className="flex items-center gap-2.5">
           <ThemePicker />
 
-          <button
-            type="button"
-            onClick={() => setShowKeyModal(true)}
-            className="px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              color: hasGeminiKey ? 'var(--accent-success)' : 'var(--accent-secondary)',
-            }}
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>{hasGeminiKey ? 'AI Connected' : 'API Key'}</span>
-          </button>
+          <div className="relative" ref={modelMenuRef}>
+            <button
+              type="button"
+              onClick={() => setShowModelMenu((prev) => !prev)}
+              title={`Active AI Model: ${activeModelObj.label} (${backendHasKey ? '.env API key loaded' : 'GEMINI_API_KEY not set in .env'})`}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: showModelMenu ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{
+                  backgroundColor: backendHasKey ? 'var(--accent-success)' : 'var(--accent-secondary)',
+                }}
+              />
+              <Cpu className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+              <span className="max-w-[130px] sm:max-w-[170px] truncate">{activeModelObj.label}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 shrink-0 transition-transform ${showModelMenu ? 'rotate-180' : ''}`}
+                style={{ color: 'var(--text-secondary)' }}
+              />
+            </button>
+
+            {showModelMenu && (
+              <div
+                className="absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl border shadow-2xl overflow-hidden z-50"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div
+                  className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <span className="text-xs font-bold font-display">AI Model</span>
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      color: backendHasKey ? 'var(--accent-success)' : 'var(--accent-secondary)',
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{
+                        backgroundColor: backendHasKey ? 'var(--accent-success)' : 'var(--accent-secondary)',
+                      }}
+                    />
+                    {backendHasKey ? '.env Key Ready' : 'Set key in .env'}
+                  </span>
+                </div>
+
+                {!backendHasKey && (
+                  <div
+                    className="px-3.5 py-2 text-[11px] border-b"
+                    style={{
+                      backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Add <code className="font-mono font-semibold">GEMINI_API_KEY</code> in{' '}
+                    <code className="font-mono font-semibold">backend/.env</code> for live AI responses.
+                  </div>
+                )}
+
+                <div className="p-1.5 max-h-80 overflow-y-auto space-y-1">
+                  {aiModels.map((m) => {
+                    const isSelected = m.id === selectedModel;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => handleSelectModel(m.id)}
+                        className="w-full p-2.5 rounded-xl border text-left transition flex items-start justify-between gap-2 cursor-pointer"
+                        style={
+                          isSelected
+                            ? {
+                                backgroundColor: 'var(--accent-glow)',
+                                borderColor: 'var(--accent-primary)',
+                              }
+                            : {
+                                backgroundColor: 'transparent',
+                                borderColor: 'transparent',
+                              }
+                        }
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold truncate">{m.label}</span>
+                            {m.badge && (
+                              <span
+                                className="text-[10px] font-bold px-1.5 py-0.2 rounded-md shrink-0"
+                                style={{
+                                  backgroundColor: 'var(--bg-elevated)',
+                                  color: isSelected ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                                }}
+                              >
+                                {m.badge}
+                              </span>
+                            )}
+                          </div>
+                          {m.description && (
+                            <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--text-secondary)' }}>
+                              {m.description}
+                            </p>
+                          )}
+                          <div className="text-[10px] font-mono mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                            {m.id}
+                          </div>
+                        </div>
+
+                        {isSelected && (
+                          <Check className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent-primary)' }} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div
             className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs"
@@ -2285,8 +2490,8 @@ export default function App() {
                       <span>AI Tutor</span>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--accent-success)' }} />
                     </div>
-                    <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                      Day {currentDayObj.day} • {activeModule.skill}
+                    <div className="text-[10px] truncate max-w-[200px]" style={{ color: 'var(--text-secondary)' }}>
+                      Day {currentDayObj.day} • {activeModule.skill} • {activeModelObj.label}
                     </div>
                   </div>
                 </div>
@@ -2425,72 +2630,6 @@ export default function App() {
               </form>
             </aside>
           )}
-        </div>
-      )}
-
-      {/* -------------------- AI MODEL API KEY MODAL -------------------- */}
-      {showKeyModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            className="max-w-md w-full rounded-3xl border p-6 shadow-2xl"
-            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="w-8 h-8 rounded-xl border flex items-center justify-center"
-                  style={{
-                    backgroundColor: 'var(--accent-glow)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--accent-primary)',
-                  }}
-                >
-                  <KeyRound className="w-4 h-4" />
-                </div>
-                <h3 className="font-bold text-sm font-display">AI Model API Key</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowKeyModal(false)}
-                className="text-sm cursor-pointer"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={saveGeminiKey} className="space-y-4">
-              <input
-                type="password"
-                placeholder="Paste your AI API Key..."
-                value={geminiKeyInput}
-                onChange={(e) => setGeminiKeyInput(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none"
-                style={{
-                  backgroundColor: 'var(--bg-input)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowKeyModal(false)}
-                  className="px-3.5 py-2 rounded-xl text-xs cursor-pointer"
-                  style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }}
-                >
-                  Save
-                </button>
-              </div>
-            </form>
-          </div>
         </div>
       )}
     </div>
