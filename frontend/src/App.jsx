@@ -153,7 +153,6 @@ export default function App() {
   const [aiModels, setAiModels] = useState(FALLBACK_MODELS);
   const [selectedModel, setSelectedModel] = useState(() => getStoredModel() || 'gemini-2.5-flash');
   const [showModelMenu, setShowModelMenu] = useState(false);
-  const [backendHasKey, setBackendHasKey] = useState(false);
   const modelMenuRef = useRef(null);
 
   useEffect(() => {
@@ -180,7 +179,6 @@ export default function App() {
         if (Array.isArray(res.models) && res.models.length > 0) {
           setAiModels(res.models);
         }
-        setBackendHasKey(Boolean(res.env_key_configured));
 
         const stored = getStoredModel();
         const resolvedModel = stored || res.active_model || 'gemini-2.5-flash';
@@ -193,7 +191,6 @@ export default function App() {
       .catch(() => {
         api.health()
           .then((res) => {
-            setBackendHasKey(Boolean(res.gemini_env_configured));
             if (res.active_model && !getStoredModel()) {
               setSelectedModel(res.active_model);
               setStoredModel(res.active_model);
@@ -431,9 +428,6 @@ export default function App() {
       const res = await api.selectModel(modelId);
       if (Array.isArray(res.models) && res.models.length > 0) {
         setAiModels(res.models);
-      }
-      if (typeof res.env_key_configured === 'boolean') {
-        setBackendHasKey(res.env_key_configured);
       }
     } catch {
       // Keep local selection active even if backend sync fails transiently
@@ -843,7 +837,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowModelMenu((prev) => !prev)}
-              title={`Active AI Model: ${activeModelObj.label} (${backendHasKey ? '.env API key loaded' : 'GEMINI_API_KEY not set in .env'})`}
+              title={`Active AI Model: ${activeModelObj.label}`}
               className="px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg-surface)',
@@ -851,12 +845,6 @@ export default function App() {
                 color: 'var(--text-primary)',
               }}
             >
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{
-                  backgroundColor: backendHasKey ? 'var(--accent-success)' : 'var(--accent-secondary)',
-                }}
-              />
               <Cpu className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
               <span className="max-w-[130px] sm:max-w-[170px] truncate">{activeModelObj.label}</span>
               <ChevronDown
@@ -880,37 +868,8 @@ export default function App() {
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  <span className="text-xs font-bold font-display">AI Model</span>
-                  <span
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      color: backendHasKey ? 'var(--accent-success)' : 'var(--accent-secondary)',
-                    }}
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{
-                        backgroundColor: backendHasKey ? 'var(--accent-success)' : 'var(--accent-secondary)',
-                      }}
-                    />
-                    {backendHasKey ? '.env Key Ready' : 'Set key in .env'}
-                  </span>
+                  <span className="text-xs font-bold font-display">Select AI Model</span>
                 </div>
-
-                {!backendHasKey && (
-                  <div
-                    className="px-3.5 py-2 text-[11px] border-b"
-                    style={{
-                      backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    Add <code className="font-mono font-semibold">GEMINI_API_KEY</code> in{' '}
-                    <code className="font-mono font-semibold">backend/.env</code> for live AI responses.
-                  </div>
-                )}
 
                 <div className="p-1.5 max-h-80 overflow-y-auto space-y-1">
                   {aiModels.map((m) => {
