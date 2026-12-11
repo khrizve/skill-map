@@ -32,6 +32,11 @@ import {
   LayoutGrid,
   Flame,
   Trophy,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  BookOpen,
 } from 'lucide-react';
 import {
   api,
@@ -84,6 +89,9 @@ export default function App() {
   const [activeDay, setActiveDay] = useState(1);
   const [view, setView] = useState('dashboard'); // 'dashboard' | 'generator' | 'course'
   const [courseMode, setCourseMode] = useState('lesson'); // 'lesson' | 'map'
+  const [lessonTab, setLessonTab] = useState('resources'); // 'resources' | 'guide' | 'lab'
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [tutorOpen, setTutorOpen] = useState(true);
   const [embeddedVideoId, setEmbeddedVideoId] = useState(null);
 
   // Course Generator Wizard state
@@ -324,6 +332,7 @@ export default function App() {
     const textToSend = (typeof customText === 'string' ? customText : chatInput).trim();
     if (!textToSend || !activeModule || chatSending) return;
     if (typeof customText !== 'string') setChatInput('');
+    setTutorOpen(true);
     setChatSending(true);
     try {
       const res = await api.chatTutor(activeModule.id, {
@@ -1471,94 +1480,198 @@ export default function App() {
 
       {/* -------------------- VIEW 3: BENTO WORKSPACE + INTERACTIVE SKILL-TREE ROADMAP -------------------- */}
       {view === 'course' && activeModule && currentDayObj && (
-        <div className="flex-1 grid lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
-          {/* LEFT SIDEBAR: CONNECTED VERTICAL SKILL-TREE TIMELINE */}
+        <div className="flex-1 flex flex-col lg:flex-row min-h-[calc(100vh-4rem)] overflow-hidden">
+          {/* LEFT SIDEBAR: COLLAPSIBLE SKILL-TREE TIMELINE */}
           <aside
-            className="lg:col-span-3 border-r p-4 flex flex-col justify-between overflow-y-auto max-h-[calc(100vh-4rem)]"
+            className={`border-b lg:border-b-0 lg:border-r flex flex-col justify-between overflow-y-auto lg:max-h-[calc(100vh-4rem)] shrink-0 transition-all duration-200 ${
+              sidebarOpen ? 'w-full lg:w-72 p-4' : 'w-full lg:w-16 p-2.5 items-center'
+            }`}
             style={{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border-subtle)' }}
           >
-            <div>
-              <button
-                type="button"
-                onClick={() => setView('dashboard')}
-                className="text-xs flex items-center gap-1.5 mb-3 cursor-pointer hover:opacity-80"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Saved Modules</span>
-              </button>
-
-              {/* Course Bento Summary Card */}
-              <div
-                className="p-4 rounded-2xl border mb-5"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span
-                    className="text-[11px] font-bold px-2 py-0.5 rounded-full"
-                    style={{ backgroundColor: 'var(--accent-glow)', color: 'var(--accent-primary)' }}
+            {sidebarOpen ? (
+              <div className="w-full">
+                <div className="flex items-center justify-between mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setView('dashboard')}
+                    className="text-xs flex items-center gap-1.5 cursor-pointer hover:opacity-80"
+                    style={{ color: 'var(--text-secondary)' }}
                   >
-                    {activeModule.skill} • {activeModule.level} • {activeModule.language === 'Bangla' ? 'বাংলা' : 'EN'}
-                  </span>
-                  <span className="text-xs font-bold" style={{ color: 'var(--accent-success)' }}>
-                    {activeModule.completion_pct}%
-                  </span>
-                </div>
-                <h2 className="font-bold text-xs truncate font-display">{activeModule.title}</h2>
-
-                <div
-                  className="w-full h-1.5 rounded-full overflow-hidden mt-2.5"
-                  style={{ backgroundColor: 'var(--bg-elevated)' }}
-                >
-                  <div
-                    className="h-full transition-all duration-300"
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Saved Modules</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(false)}
+                    title="Collapse Roadmap Sidebar"
+                    className="hidden lg:flex p-1.5 rounded-lg border transition cursor-pointer hover:opacity-80"
                     style={{
-                      width: `${activeModule.completion_pct}%`,
-                      background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-success))',
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
                     }}
-                  />
+                  >
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Course Bento Summary Card */}
+                <div
+                  className="p-3.5 rounded-2xl border mb-4"
+                  style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                      style={{ backgroundColor: 'var(--accent-glow)', color: 'var(--accent-primary)' }}
+                    >
+                      {activeModule.skill} • {activeModule.level}
+                    </span>
+                    <span className="text-xs font-bold" style={{ color: 'var(--accent-success)' }}>
+                      {activeModule.completion_pct}%
+                    </span>
+                  </div>
+                  <h2 className="font-bold text-xs truncate font-display">{activeModule.title}</h2>
+
+                  <div
+                    className="w-full h-1.5 rounded-full overflow-hidden mt-2"
+                    style={{ backgroundColor: 'var(--bg-elevated)' }}
+                  >
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{
+                        width: `${activeModule.completion_pct}%`,
+                        background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-success))',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Connected Vertical Node Tree */}
+                <div className="relative pl-1">
+                  {daysPlan.map((d, idx) => {
+                    const isDone = completedDays.includes(d.day);
+                    const isCurrent = d.day === activeDay;
+                    const shortTitle = d.title.replace(/^[^:]+:\s*/, '');
+                    const isLast = idx === daysPlan.length - 1;
+
+                    return (
+                      <div key={d.day} className="relative flex items-start gap-2.5 pb-2.5">
+                        {!isLast && (
+                          <div
+                            className="absolute left-[13px] top-7 bottom-0 w-0.5 transition-colors"
+                            style={{
+                              backgroundColor: isDone ? 'var(--accent-success)' : 'var(--border-subtle)',
+                            }}
+                          />
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => toggleDayCompleted(d.day)}
+                          title={isDone ? 'Completed (click to undo)' : 'Click to mark complete'}
+                          className="relative z-10 w-7 h-7 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 border-2 transition cursor-pointer"
+                          style={
+                            isDone
+                              ? {
+                                  backgroundColor: 'var(--accent-success)',
+                                  borderColor: 'var(--accent-success)',
+                                  color: 'var(--btn-text)',
+                                }
+                              : isCurrent
+                              ? {
+                                  backgroundColor: 'var(--accent-primary)',
+                                  borderColor: 'var(--accent-primary)',
+                                  color: 'var(--btn-text)',
+                                  boxShadow: '0 0 0 3px var(--accent-glow)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--bg-surface)',
+                                  borderColor: 'var(--border-subtle)',
+                                  color: 'var(--text-secondary)',
+                                }
+                          }
+                        >
+                          {isDone ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : d.day}
+                        </button>
+
+                        <div
+                          onClick={() => {
+                            setActiveDay(d.day);
+                            setCourseMode('lesson');
+                          }}
+                          className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border transition cursor-pointer"
+                          style={
+                            isCurrent
+                              ? {
+                                  backgroundColor: 'var(--accent-glow)',
+                                  borderColor: 'var(--accent-primary)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--bg-surface)',
+                                  borderColor: 'var(--border-subtle)',
+                                }
+                          }
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold uppercase" style={{ color: 'var(--accent-primary)' }}>
+                              Day {d.day}
+                            </span>
+                            <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                              {d.estimated_time}
+                            </span>
+                          </div>
+                          <div className={`text-xs font-medium truncate mt-0.5 ${isDone ? 'line-through opacity-55' : ''}`}>
+                            {shortTitle}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-
-              {/* Connected Vertical Node Tree */}
-              <div className="relative pl-1">
-                {daysPlan.map((d, idx) => {
-                  const isDone = completedDays.includes(d.day);
-                  const isCurrent = d.day === activeDay;
-                  const shortTitle = d.title.replace(/^[^:]+:\s*/, '');
-                  const isLast = idx === daysPlan.length - 1;
-
-                  return (
-                    <div key={d.day} className="relative flex items-start gap-3 pb-3">
-                      {/* Vertical Tree Connector Line */}
-                      {!isLast && (
-                        <div
-                          className="absolute left-[13px] top-7 bottom-0 w-0.5 transition-colors"
-                          style={{
-                            backgroundColor: isDone ? 'var(--accent-success)' : 'var(--border-subtle)',
-                          }}
-                        />
-                      )}
-
-                      {/* Tactile Node Circle */}
+            ) : (
+              /* Slim Collapsed Rail */
+              <div className="w-full flex lg:flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(true)}
+                  title="Expand Roadmap Sidebar"
+                  className="p-2 rounded-xl border transition cursor-pointer hover:opacity-80"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+                <div className="flex lg:flex-col items-center gap-1.5 overflow-x-auto lg:overflow-y-auto py-1">
+                  {daysPlan.map((d) => {
+                    const isDone = completedDays.includes(d.day);
+                    const isCurrent = d.day === activeDay;
+                    return (
                       <button
+                        key={d.day}
                         type="button"
-                        onClick={() => toggleDayCompleted(d.day)}
-                        title={isDone ? 'Completed (click to undo)' : 'Click to mark complete'}
-                        className="relative z-10 w-7 h-7 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 border-2 transition cursor-pointer"
+                        onClick={() => {
+                          setActiveDay(d.day);
+                          setCourseMode('lesson');
+                        }}
+                        title={`Day ${d.day}: ${d.title}`}
+                        className="w-8 h-8 rounded-xl text-[11px] font-bold flex items-center justify-center shrink-0 border transition cursor-pointer"
                         style={
-                          isDone
-                            ? {
-                                backgroundColor: 'var(--accent-success)',
-                                borderColor: 'var(--accent-success)',
-                                color: 'var(--btn-text)',
-                              }
-                            : isCurrent
+                          isCurrent
                             ? {
                                 backgroundColor: 'var(--accent-primary)',
                                 borderColor: 'var(--accent-primary)',
                                 color: 'var(--btn-text)',
-                                boxShadow: '0 0 0 4px var(--accent-glow)',
+                              }
+                            : isDone
+                            ? {
+                                backgroundColor: 'rgba(82, 183, 136, 0.18)',
+                                borderColor: 'var(--accent-success)',
+                                color: 'var(--accent-success)',
                               }
                             : {
                                 backgroundColor: 'var(--bg-surface)',
@@ -1567,749 +1680,751 @@ export default function App() {
                               }
                         }
                       >
-                        {isDone ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : d.day}
+                        {isDone ? '✓' : `D${d.day}`}
                       </button>
-
-                      {/* Node Card */}
-                      <div
-                        onClick={() => {
-                          setActiveDay(d.day);
-                          setCourseMode('lesson');
-                        }}
-                        className="flex-1 min-w-0 p-2.5 rounded-xl border transition cursor-pointer"
-                        style={
-                          isCurrent
-                            ? {
-                                backgroundColor: 'var(--accent-glow)',
-                                borderColor: 'var(--accent-primary)',
-                              }
-                            : {
-                                backgroundColor: 'var(--bg-surface)',
-                                borderColor: 'var(--border-subtle)',
-                              }
-                        }
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold uppercase" style={{ color: 'var(--accent-primary)' }}>
-                            Day {d.day}
-                          </span>
-                          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            {d.estimated_time}
-                          </span>
-                        </div>
-                        <div className={`text-xs font-medium truncate mt-0.5 ${isDone ? 'line-through opacity-55' : ''}`}>
-                          {shortTitle}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </aside>
-
-          {/* CENTER STAGE: BENTO LESSON WORKSPACE OR 2D VISUAL SKILL-MAP CANVAS */}
-          <section
-            className="lg:col-span-5 border-r p-5 overflow-y-auto max-h-[calc(100vh-4rem)] space-y-5"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            {/* Mode Switcher Bar: Lesson Bento vs. Interactive 2D Skill Map */}
-            <div
-              className="p-2 rounded-2xl border flex items-center justify-between"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setCourseMode('lesson')}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-                  style={
-                    courseMode === 'lesson'
-                      ? { backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }
-                      : { color: 'var(--text-secondary)' }
-                  }
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>Day {currentDayObj.day} Bento</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCourseMode('map')}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-                  style={
-                    courseMode === 'map'
-                      ? { backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }
-                      : { color: 'var(--text-secondary)' }
-                  }
-                >
-                  <GitBranch className="w-3.5 h-3.5" />
-                  <span>Visual Skill Map ({activeModule.days} Nodes)</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => toggleDayCompleted(currentDayObj.day)}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer shrink-0"
-                style={
-                  completedDays.includes(currentDayObj.day)
-                    ? {
-                        backgroundColor: 'rgba(82, 183, 136, 0.15)',
-                        borderColor: 'var(--accent-success)',
-                        color: 'var(--accent-success)',
-                      }
-                    : {
-                        backgroundColor: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-subtle)',
-                        color: 'var(--text-primary)',
-                      }
-                }
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{completedDays.includes(currentDayObj.day) ? 'Done' : 'Complete'}</span>
-              </button>
-            </div>
-
-            {/* MODE A: INTERACTIVE 2D SKILL-TREE MAP CANVAS */}
-            {courseMode === 'map' && (
-              <div className="space-y-4 py-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-bold font-display">Interactive Skill Tree</h2>
-                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      Click any node to jump into its videos, docs & lab
-                    </p>
-                  </div>
-                  <div
-                    className="px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5"
-                    style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--accent-success)' }}
-                  >
-                    <Trophy className="w-3.5 h-3.5" />
-                    <span>
-                      {completedDays.length}/{activeModule.days} Unlocked
-                    </span>
-                  </div>
-                </div>
-
-                {/* S-Curve / Winding 2-Column Connected Bento Skill Nodes */}
-                <div className="grid sm:grid-cols-2 gap-4 relative">
-                  {daysPlan.map((d) => {
-                    const isDone = completedDays.includes(d.day);
-                    const isCurrent = d.day === activeDay;
-                    const shortTitle = d.title.replace(/^[^:]+:\s*/, '');
-                    const ytCount = (d.resources || []).filter((r) => r.type?.includes('youtube')).length;
-                    const docCount = (d.resources || []).filter((r) => r.type === 'documentation').length;
-
-                    return (
-                      <div
-                        key={d.day}
-                        onClick={() => {
-                          setActiveDay(d.day);
-                          setCourseMode('lesson');
-                        }}
-                        className="group p-4 rounded-2xl border-2 transition cursor-pointer hover:-translate-y-0.5 flex flex-col justify-between"
-                        style={
-                          isCurrent
-                            ? {
-                                backgroundColor: 'var(--accent-glow)',
-                                borderColor: 'var(--accent-primary)',
-                              }
-                            : isDone
-                            ? {
-                                backgroundColor: 'var(--bg-surface)',
-                                borderColor: 'var(--accent-success)',
-                              }
-                            : {
-                                backgroundColor: 'var(--bg-surface)',
-                                borderColor: 'var(--border-subtle)',
-                              }
-                        }
-                      >
-                        <div>
-                          <div className="flex items-center justify-between mb-2">
-                            <span
-                              className="w-7 h-7 rounded-xl text-xs font-bold flex items-center justify-center"
-                              style={
-                                isDone
-                                  ? { backgroundColor: 'var(--accent-success)', color: 'var(--btn-text)' }
-                                  : isCurrent
-                                  ? { backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }
-                                  : { backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }
-                              }
-                            >
-                              {isDone ? '✓' : `D${d.day}`}
-                            </span>
-                            <span
-                              className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                              style={{
-                                backgroundColor: 'var(--bg-elevated)',
-                                color: isDone
-                                  ? 'var(--accent-success)'
-                                  : isCurrent
-                                  ? 'var(--accent-primary)'
-                                  : 'var(--text-muted)',
-                              }}
-                            >
-                              {isDone ? 'Completed' : isCurrent ? 'Active Node' : d.estimated_time}
-                            </span>
-                          </div>
-
-                          <h3 className="font-bold text-xs font-display line-clamp-2">{shortTitle}</h3>
-                        </div>
-
-                        <div
-                          className="mt-3 pt-2.5 border-t flex items-center justify-between text-[11px]"
-                          style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="flex items-center gap-1">
-                              <Youtube className="w-3 h-3" style={{ color: 'var(--accent-primary)' }} />
-                              {ytCount}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <FileText className="w-3 h-3" style={{ color: 'var(--accent-secondary)' }} />
-                              {docCount}
-                            </span>
-                          </div>
-                          <span className="font-bold" style={{ color: 'var(--accent-primary)' }}>
-                            Open →
-                          </span>
-                        </div>
-                      </div>
                     );
                   })}
                 </div>
               </div>
             )}
+          </aside>
 
-            {/* MODE B: ACTIVE DAY BENTO LESSON WORKSPACE */}
-            {courseMode === 'lesson' && (
-              <>
-                {/* Active Day Title Banner + Subtopic Chips */}
-                <div>
-                  <div className="flex items-center gap-2 text-xs font-bold" style={{ color: 'var(--accent-primary)' }}>
-                    <span>
-                      Day {currentDayObj.day} of {activeModule.days} • Topic Roadmap
-                    </span>
-                    <span>•</span>
-                    <span style={{ color: 'var(--accent-secondary)' }}>{currentDayObj.estimated_time}</span>
-                  </div>
-                  <h1 className="text-xl font-bold mt-0.5 font-display">
-                    {currentDayObj.topic || currentDayObj.title.replace(/^[^:]+:\s*/, '')}
-                  </h1>
-                  {currentDayObj.objective && (
-                    <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                      {currentDayObj.objective}
-                    </p>
+          {/* CENTER STAGE: CLEAN TABBED LESSON WORKSPACE OR 2D VISUAL SKILL-MAP */}
+          <section className="flex-1 min-w-0 p-5 lg:p-6 overflow-y-auto lg:max-h-[calc(100vh-4rem)]">
+            <div className="max-w-4xl mx-auto space-y-5">
+              {/* Top Action Bar: Mode Switcher + Complete Day + AI Tutor Toggle */}
+              <div
+                className="p-2 rounded-2xl border flex flex-wrap items-center justify-between gap-2"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center gap-1">
+                  {!sidebarOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setView('dashboard')}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer hover:opacity-80"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Modules</span>
+                    </button>
                   )}
-                  {Array.isArray(currentDayObj.key_concepts) && currentDayObj.key_concepts.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      {currentDayObj.key_concepts.map((concept, cIdx) => (
-                        <span
-                          key={cIdx}
-                          className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold border"
-                          style={{
-                            backgroundColor: 'var(--bg-surface)',
+                  <button
+                    type="button"
+                    onClick={() => setCourseMode('lesson')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                    style={
+                      courseMode === 'lesson'
+                        ? { backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }
+                        : { color: 'var(--text-secondary)' }
+                    }
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <span>Day {currentDayObj.day} Lesson</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCourseMode('map')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                    style={
+                      courseMode === 'map'
+                        ? { backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }
+                        : { color: 'var(--text-secondary)' }
+                    }
+                  >
+                    <GitBranch className="w-3.5 h-3.5" />
+                    <span>Skill Map ({activeModule.days})</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleDayCompleted(currentDayObj.day)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer"
+                    style={
+                      completedDays.includes(currentDayObj.day)
+                        ? {
+                            backgroundColor: 'rgba(82, 183, 136, 0.15)',
+                            borderColor: 'var(--accent-success)',
+                            color: 'var(--accent-success)',
+                          }
+                        : {
+                            backgroundColor: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                          }
+                    }
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{completedDays.includes(currentDayObj.day) ? 'Day Completed' : 'Mark Complete'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTutorOpen(!tutorOpen)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer"
+                    style={
+                      tutorOpen
+                        ? {
+                            backgroundColor: 'var(--accent-glow)',
+                            borderColor: 'var(--accent-primary)',
+                            color: 'var(--accent-primary)',
+                          }
+                        : {
+                            backgroundColor: 'var(--bg-elevated)',
                             borderColor: 'var(--border-subtle)',
                             color: 'var(--text-secondary)',
-                          }}
-                        >
-                          {concept}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Video Unavailable Notice Banner (when video is missing, unavailable, or low views/likes) */}
-                {currentDayObj.video_status && currentDayObj.video_status.available === false && (
-                  <div
-                    className="p-3.5 rounded-2xl border text-xs flex items-start gap-2.5"
-                    style={{
-                      backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                      borderColor: 'rgba(245, 158, 11, 0.35)',
-                      color: 'var(--text-primary)',
-                    }}
+                          }
+                    }
                   >
-                    <Youtube className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent-secondary)' }} />
-                    <div className="space-y-1">
-                      <div className="font-bold" style={{ color: 'var(--accent-secondary)' }}>
-                        Video isn&apos;t available for this topic
-                      </div>
-                      <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                        {currentDayObj.video_status.message ||
-                          "No verified high-view YouTube video was found for this specific topic. Here are the exact website & documentation URLs and AI-generated topic guide below."}
+                    {tutorOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+                    <span>AI Tutor</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* MODE A: INTERACTIVE 2D SKILL-TREE MAP CANVAS */}
+              {courseMode === 'map' && (
+                <div className="space-y-4 py-1">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-base font-bold font-display">Interactive Skill Tree</h2>
+                      <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                        Click any node to jump into its videos, docs & lab
                       </p>
                     </div>
-                  </div>
-                )}
-
-                {/* Embedded YouTube Player */}
-                {embeddedVideoId && (
-                  <div
-                    className="rounded-2xl overflow-hidden border bg-black shadow-2xl"
-                    style={{ borderColor: 'var(--accent-primary)' }}
-                  >
                     <div
-                      className="px-3.5 py-2 flex items-center justify-between text-xs"
-                      style={{ backgroundColor: 'var(--bg-surface)' }}
+                      className="px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5"
+                      style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--accent-success)' }}
                     >
-                      <span className="font-bold flex items-center gap-1.5" style={{ color: 'var(--accent-primary)' }}>
-                        <Youtube className="w-4 h-4" />
-                        Verified Topic Video Player
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>
+                        {completedDays.length}/{activeModule.days} Unlocked
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setEmbeddedVideoId(null)}
-                        className="cursor-pointer"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    <div className="aspect-video w-full">
-                      <iframe
-                        src={`https://www.youtube.com/embed/${embeddedVideoId}?autoplay=1`}
-                        title="YouTube lecture"
-                        className="w-full h-full"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
                     </div>
                   </div>
-                )}
 
-                {/* Topic-Specific Video, Exact Documentation URLs & AI-Generated Docs */}
-                <div className="space-y-3">
-                  <h3
-                    className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-secondary)' }} />
-                    <span>Topic Video, Websites & Documentation</span>
-                  </h3>
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {daysPlan.map((d) => {
+                      const isDone = completedDays.includes(d.day);
+                      const isCurrent = d.day === activeDay;
+                      const shortTitle = d.title.replace(/^[^:]+:\s*/, '');
+                      const ytCount = (d.resources || []).filter((r) => r.type?.includes('youtube')).length;
+                      const docCount = (d.resources || []).filter((r) => r.type === 'documentation').length;
 
-                  {(currentDayObj.resources || []).map((res) => {
-                    const isYoutube = res.type === 'youtube' || res.type === 'youtube_search';
-                    const isAiDoc = res.type === 'ai_generated_doc';
-                    const isResDone = completedResources.includes(res.id);
-                    const thumbUrl =
-                      res.thumbnail || (res.video_id ? `https://i.ytimg.com/vi/${res.video_id}/hqdefault.jpg` : '');
-
-                    return (
-                      <div
-                        key={res.id}
-                        className="p-3.5 rounded-2xl border transition"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: isResDone ? 'var(--accent-success)' : 'var(--border-subtle)',
-                        }}
-                      >
-                        <div className="flex items-start gap-3">
-                          <button
-                            type="button"
-                            onClick={() => toggleResourceCompleted(res.id)}
-                            className="mt-1 transition cursor-pointer shrink-0"
-                            style={{ color: isResDone ? 'var(--accent-success)' : 'var(--text-muted)' }}
-                          >
-                            {isResDone ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
-                          </button>
-
-                          {/* Thumbnail Preview for YouTube Videos with video_id */}
-                          {thumbUrl && (
-                            <div
-                              onClick={() =>
-                                setEmbeddedVideoId(embeddedVideoId === res.video_id ? null : res.video_id)
-                              }
-                              className="relative w-24 h-16 rounded-xl overflow-hidden shrink-0 border cursor-pointer group"
-                              style={{ borderColor: 'var(--border-subtle)' }}
-                            >
-                              <img src={thumbUrl} alt={res.title} className="w-full h-full object-cover" />
-                              <div className="absolute inset-0 bg-black/40 flex items-center justify-center group-hover:bg-black/20 transition">
-                                <Play className="w-5 h-5 text-white fill-current" />
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold"
-                                style={{
+                      return (
+                        <div
+                          key={d.day}
+                          onClick={() => {
+                            setActiveDay(d.day);
+                            setCourseMode('lesson');
+                          }}
+                          className="group p-4 rounded-2xl border-2 transition cursor-pointer hover:-translate-y-0.5 flex flex-col justify-between"
+                          style={
+                            isCurrent
+                              ? {
                                   backgroundColor: 'var(--accent-glow)',
-                                  color: 'var(--accent-primary)',
-                                }}
-                              >
-                                {isYoutube ? (
-                                  <Youtube className="w-3 h-3" />
-                                ) : isAiDoc ? (
-                                  <Sparkles className="w-3 h-3" />
-                                ) : (
-                                  <FileText className="w-3 h-3" />
-                                )}
-                                {isYoutube ? 'Verified Topic Video' : isAiDoc ? 'AI Generated Docs' : 'Exact Docs / Website'}
-                              </span>
-
-                              {res.authority && !isYoutube && (
-                                <span
-                                  className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md"
-                                  style={{
-                                    backgroundColor: 'var(--bg-elevated)',
-                                    color: 'var(--accent-secondary)',
-                                  }}
-                                >
-                                  {res.authority}
-                                </span>
-                              )}
-
-                              {res.views && (
-                                <span
-                                  className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md"
-                                  style={{
-                                    backgroundColor: 'var(--bg-elevated)',
-                                    color: 'var(--text-secondary)',
-                                  }}
-                                >
-                                  <Eye className="w-2.5 h-2.5" style={{ color: 'var(--accent-secondary)' }} />
-                                  {res.views}
-                                </span>
-                              )}
-                              {res.likes && (
-                                <span
-                                  className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md"
-                                  style={{
-                                    backgroundColor: 'var(--bg-elevated)',
-                                    color: 'var(--accent-success)',
-                                  }}
-                                >
-                                  <ThumbsUp className="w-2.5 h-2.5" />
-                                  {res.likes}
-                                </span>
-                              )}
-                              {res.duration && isYoutube && (
-                                <span
-                                  className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md"
-                                  style={{
-                                    backgroundColor: 'var(--bg-elevated)',
-                                    color: 'var(--text-muted)',
-                                  }}
-                                >
-                                  <Clock className="w-2.5 h-2.5" />
-                                  {res.duration}
-                                </span>
-                              )}
-                            </div>
-
-                            <h4 className="font-semibold text-xs leading-snug">{res.title}</h4>
-                            <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
-                              {res.channel || res.source || 'Official Docs'}
-                              {res.url && !isYoutube ? ` • ${res.url}` : ''}
-                            </div>
-
-                            {isAiDoc && res.content && (
-                              <div
-                                className="mt-2.5 p-3 rounded-xl border text-xs leading-relaxed"
-                                style={{
-                                  backgroundColor: 'var(--bg-input)',
+                                  borderColor: 'var(--accent-primary)',
+                                }
+                              : isDone
+                              ? {
+                                  backgroundColor: 'var(--bg-surface)',
+                                  borderColor: 'var(--accent-success)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--bg-surface)',
                                   borderColor: 'var(--border-subtle)',
-                                  color: 'var(--text-primary)',
+                                }
+                          }
+                        >
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <span
+                                className="w-7 h-7 rounded-xl text-xs font-bold flex items-center justify-center"
+                                style={
+                                  isDone
+                                    ? { backgroundColor: 'var(--accent-success)', color: 'var(--btn-text)' }
+                                    : isCurrent
+                                    ? { backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }
+                                    : { backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }
+                                }
+                              >
+                                {isDone ? '✓' : `D${d.day}`}
+                              </span>
+                              <span
+                                className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                                style={{
+                                  backgroundColor: 'var(--bg-elevated)',
+                                  color: isDone
+                                    ? 'var(--accent-success)'
+                                    : isCurrent
+                                    ? 'var(--accent-primary)'
+                                    : 'var(--text-muted)',
                                 }}
                               >
-                                <MarkdownText content={res.content} />
-                              </div>
-                            )}
+                                {isDone ? 'Completed' : isCurrent ? 'Active' : d.estimated_time}
+                              </span>
+                            </div>
 
-                            {!isAiDoc && (
-                              <div className="mt-2 flex items-center gap-2">
-                                {res.video_id && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setEmbeddedVideoId(embeddedVideoId === res.video_id ? null : res.video_id)
-                                    }
-                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
-                                    style={{
-                                      backgroundColor: 'var(--accent-primary)',
-                                      color: 'var(--btn-text)',
-                                    }}
-                                  >
-                                    <Play className="w-3 h-3 fill-current" />
-                                    <span>{embeddedVideoId === res.video_id ? 'Hide Player' : 'Watch Video'}</span>
-                                  </button>
-                                )}
+                            <h3 className="font-bold text-xs font-display line-clamp-2">{shortTitle}</h3>
+                          </div>
 
-                                {res.url && (
-                                  <a
-                                    href={res.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1"
-                                    style={{
-                                      backgroundColor: 'var(--bg-elevated)',
-                                      color: 'var(--text-primary)',
-                                    }}
-                                  >
-                                    <span>{isYoutube ? 'Open on YouTube' : 'Open Exact URL'}</span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                )}
-                              </div>
-                            )}
+                          <div
+                            className="mt-3 pt-2.5 border-t flex items-center justify-between text-[11px]"
+                            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="flex items-center gap-1">
+                                <Youtube className="w-3 h-3" style={{ color: 'var(--accent-primary)' }} />
+                                {ytCount}
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <FileText className="w-3 h-3" style={{ color: 'var(--accent-secondary)' }} />
+                                {docCount}
+                              </span>
+                            </div>
+                            <span className="font-bold" style={{ color: 'var(--accent-primary)' }}>
+                              Open →
+                            </span>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
+              )}
 
-                {/* Built-in AI-Generated Topic Study Guide & Code Reference */}
-                {currentDayObj.ai_generated_docs &&
-                  !(currentDayObj.resources || []).some((r) => r.type === 'ai_generated_doc') && (
-                    <details
-                      className="group rounded-2xl border p-3.5 transition"
+              {/* MODE B: DECLUTTERED TABBED LESSON WORKSPACE */}
+              {courseMode === 'lesson' && (
+                <>
+                  {/* Compact Day Header Card */}
+                  <div
+                    className="p-4 rounded-2xl border"
+                    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                      <span style={{ color: 'var(--accent-primary)' }}>
+                        Day {currentDayObj.day} of {activeModule.days}
+                      </span>
+                      <span className="text-[11px]" style={{ color: 'var(--accent-secondary)' }}>
+                        ⏱ {currentDayObj.estimated_time}
+                      </span>
+                    </div>
+                    <h1 className="text-lg sm:text-xl font-bold mt-1 font-display">
+                      {currentDayObj.topic || currentDayObj.title.replace(/^[^:]+:\s*/, '')}
+                    </h1>
+                    {currentDayObj.objective && (
+                      <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                        {currentDayObj.objective}
+                      </p>
+                    )}
+                    {Array.isArray(currentDayObj.key_concepts) && currentDayObj.key_concepts.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-3">
+                        {currentDayObj.key_concepts.map((concept, cIdx) => (
+                          <span
+                            key={cIdx}
+                            className="px-2.5 py-0.5 rounded-lg text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--bg-elevated)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            {concept}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Clean Sub-Navigation Tabs: Video & Docs | AI Study Guide | Lab & Notes */}
+                  <div
+                    className="flex items-center gap-1.5 border-b pb-2.5 overflow-x-auto"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    {[
+                      {
+                        id: 'resources',
+                        label: 'Video & Docs',
+                        icon: Youtube,
+                        count: (currentDayObj.resources || []).filter((r) => r.type !== 'ai_generated_doc').length,
+                      },
+                      {
+                        id: 'guide',
+                        label: 'AI Study Guide',
+                        icon: BookOpen,
+                      },
+                      {
+                        id: 'lab',
+                        label: 'Daily Lab & Notes',
+                        icon: Code2,
+                      },
+                    ].map((tab) => {
+                      const Icon = tab.icon;
+                      const active = lessonTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setLessonTab(tab.id)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer border"
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--accent-glow)',
+                                  borderColor: 'var(--accent-primary)',
+                                  color: 'var(--accent-primary)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--bg-surface)',
+                                  borderColor: 'var(--border-subtle)',
+                                  color: 'var(--text-secondary)',
+                                }
+                          }
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          <span>{tab.label}</span>
+                          {typeof tab.count === 'number' && (
+                            <span
+                              className="px-1.5 py-0.2 rounded-full text-[10px]"
+                              style={{
+                                backgroundColor: 'var(--bg-elevated)',
+                                color: active ? 'var(--accent-primary)' : 'var(--text-muted)',
+                              }}
+                            >
+                              {tab.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* TAB 1: VIDEO & OFFICIAL DOCS */}
+                  {lessonTab === 'resources' && (
+                    <div className="space-y-3">
+                      {currentDayObj.video_status && currentDayObj.video_status.available === false && (
+                        <div
+                          className="p-3.5 rounded-2xl border text-xs flex items-start gap-2.5"
+                          style={{
+                            backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                            borderColor: 'rgba(245, 158, 11, 0.35)',
+                            color: 'var(--text-primary)',
+                          }}
+                        >
+                          <Youtube className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent-secondary)' }} />
+                          <div>
+                            <div className="font-bold" style={{ color: 'var(--accent-secondary)' }}>
+                              No verified video found for this topic
+                            </div>
+                            <p className="text-[11px] mt-0.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                              Use the official documentation links below or switch to the AI Study Guide tab.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {embeddedVideoId && (
+                        <div
+                          className="rounded-2xl overflow-hidden border bg-black shadow-xl"
+                          style={{ borderColor: 'var(--accent-primary)' }}
+                        >
+                          <div
+                            className="px-3.5 py-2 flex items-center justify-between text-xs"
+                            style={{ backgroundColor: 'var(--bg-surface)' }}
+                          >
+                            <span className="font-bold flex items-center gap-1.5" style={{ color: 'var(--accent-primary)' }}>
+                              <Youtube className="w-4 h-4" />
+                              Video Player
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEmbeddedVideoId(null)}
+                              className="cursor-pointer px-2 py-0.5 rounded hover:opacity-80"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              Close ✕
+                            </button>
+                          </div>
+                          <div className="aspect-video w-full">
+                            <iframe
+                              src={`https://www.youtube.com/embed/${embeddedVideoId}?autoplay=1`}
+                              title="YouTube lecture"
+                              className="w-full h-full"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-2.5">
+                        {(currentDayObj.resources || [])
+                          .filter((res) => res.type !== 'ai_generated_doc')
+                          .map((res) => {
+                            const isYoutube = res.type === 'youtube' || res.type === 'youtube_search';
+                            const isResDone = completedResources.includes(res.id);
+                            const thumbUrl =
+                              res.thumbnail ||
+                              (res.video_id ? `https://i.ytimg.com/vi/${res.video_id}/hqdefault.jpg` : '');
+
+                            return (
+                              <div
+                                key={res.id}
+                                className="p-3.5 rounded-2xl border transition flex items-center justify-between gap-3"
+                                style={{
+                                  backgroundColor: 'var(--bg-surface)',
+                                  borderColor: isResDone ? 'var(--accent-success)' : 'var(--border-subtle)',
+                                }}
+                              >
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleResourceCompleted(res.id)}
+                                    className="transition cursor-pointer shrink-0"
+                                    style={{ color: isResDone ? 'var(--accent-success)' : 'var(--text-muted)' }}
+                                  >
+                                    {isResDone ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
+                                  </button>
+
+                                  {thumbUrl ? (
+                                    <div
+                                      onClick={() =>
+                                        setEmbeddedVideoId(embeddedVideoId === res.video_id ? null : res.video_id)
+                                      }
+                                      className="relative w-24 h-14 rounded-xl overflow-hidden shrink-0 border cursor-pointer group"
+                                      style={{ borderColor: 'var(--border-subtle)' }}
+                                    >
+                                      <img src={thumbUrl} alt={res.title} className="w-full h-full object-cover" />
+                                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center group-hover:bg-black/20 transition">
+                                        <Play className="w-4 h-4 text-white fill-current" />
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                      style={{
+                                        backgroundColor: 'var(--bg-elevated)',
+                                        color: isYoutube ? 'var(--accent-primary)' : 'var(--accent-secondary)',
+                                      }}
+                                    >
+                                      {isYoutube ? <Youtube className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+                                    </div>
+                                  )}
+
+                                  <div className="min-w-0 flex-1">
+                                    <h4 className="font-semibold text-xs truncate">{res.title}</h4>
+                                    <div
+                                      className="flex flex-wrap items-center gap-2 text-[11px] mt-0.5"
+                                      style={{ color: 'var(--text-secondary)' }}
+                                    >
+                                      <span className="font-medium">{res.channel || res.source || 'Official Docs'}</span>
+                                      {res.views && <span>• {res.views}</span>}
+                                      {res.duration && isYoutube && <span>• {res.duration}</span>}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {res.video_id && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEmbeddedVideoId(embeddedVideoId === res.video_id ? null : res.video_id)
+                                      }
+                                      className="px-3 py-1.5 rounded-xl text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                                      style={{
+                                        backgroundColor: 'var(--accent-primary)',
+                                        color: 'var(--btn-text)',
+                                      }}
+                                    >
+                                      <Play className="w-3 h-3 fill-current" />
+                                      <span>{embeddedVideoId === res.video_id ? 'Hide' : 'Watch'}</span>
+                                    </button>
+                                  )}
+
+                                  {res.url && (
+                                    <a
+                                      href={res.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition inline-flex items-center gap-1"
+                                      style={{
+                                        backgroundColor: 'var(--bg-elevated)',
+                                        color: 'var(--text-primary)',
+                                      }}
+                                    >
+                                      <span className="hidden sm:inline">{isYoutube ? 'YouTube' : 'Open'}</span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 2: AI STUDY GUIDE */}
+                  {lessonTab === 'guide' && (
+                    <div
+                      className="p-5 rounded-2xl border text-xs leading-relaxed"
                       style={{
                         backgroundColor: 'var(--bg-surface)',
                         borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-bold">
-                        <span className="flex items-center gap-2">
-                          <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-                          <span>{currentDayObj.ai_generated_docs.title || 'AI Topic Documentation & Code Guide'}</span>
-                        </span>
-                        <span
-                          className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
-                          style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--accent-secondary)' }}
-                        >
-                          Read AI Docs ▾
-                        </span>
-                      </summary>
-                      <div
-                        className="mt-3 pt-3 border-t text-xs leading-relaxed"
-                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-                      >
-                        <MarkdownText content={currentDayObj.ai_generated_docs.content} />
-                      </div>
-                    </details>
-                  )}
-
-                {/* Bento Grid Bottom Row: Daily Lab + Study Notes */}
-                <div className="grid sm:grid-cols-2 gap-3.5">
-                  {currentDayObj.practice_challenge && (
-                    <div
-                      className="p-4 rounded-2xl border flex flex-col justify-between"
-                      style={{
-                        backgroundColor: 'var(--accent-glow)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      <div>
-                        <div
-                          className="flex items-center gap-1.5 text-[11px] font-bold uppercase mb-1"
-                          style={{ color: 'var(--accent-primary)' }}
-                        >
-                          <Code2 className="w-3.5 h-3.5" />
-                          <span>Daily Lab</span>
-                        </div>
-                        <h4 className="font-bold text-xs font-display">{currentDayObj.practice_challenge.title}</h4>
-                        <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                          {currentDayObj.practice_challenge.description}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleSendChat(`Show a short code solution for today's lab.`)}
-                        className="mt-3 self-start px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
-                        style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--accent-primary)' }}
-                      >
-                        Ask Tutor for Hint →
-                      </button>
-                    </div>
-                  )}
-
-                  <div
-                    className="p-4 rounded-2xl border flex flex-col justify-between"
-                    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="text-[11px] font-bold uppercase" style={{ color: 'var(--text-secondary)' }}>
-                        Day {currentDayObj.day} Notes
-                      </label>
-                      <button
-                        type="button"
-                        onClick={saveDayNote}
-                        className="px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
-                        style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }}
-                      >
-                        {noteSaved && <Check className="w-3 h-3" />}
-                        <span>{noteSaved ? 'Saved' : 'Save'}</span>
-                      </button>
-                    </div>
-                    <textarea
-                      rows={3}
-                      placeholder="Quick notes or code snippets..."
-                      value={noteDraft}
-                      onChange={(e) => setNoteDraft(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border text-xs focus:outline-none"
-                      style={{
-                        backgroundColor: 'var(--bg-input)',
-                        borderColor: 'var(--border-subtle)',
                         color: 'var(--text-primary)',
                       }}
-                    />
-                  </div>
-                </div>
-              </>
-            )}
+                    >
+                      <MarkdownText
+                        content={
+                          currentDayObj.ai_generated_docs?.content ||
+                          (currentDayObj.resources || []).find((r) => r.type === 'ai_generated_doc')?.content ||
+                          `### ${currentDayObj.title}\n\n${currentDayObj.objective || ''}`
+                        }
+                      />
+                    </div>
+                  )}
+
+                  {/* TAB 3: DAILY LAB & PERSONAL NOTES */}
+                  {lessonTab === 'lab' && (
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {currentDayObj.practice_challenge && (
+                        <div
+                          className="p-4 rounded-2xl border flex flex-col justify-between"
+                          style={{
+                            backgroundColor: 'var(--accent-glow)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                        >
+                          <div>
+                            <div
+                              className="flex items-center gap-1.5 text-[11px] font-bold uppercase mb-1.5"
+                              style={{ color: 'var(--accent-primary)' }}
+                            >
+                              <Code2 className="w-3.5 h-3.5" />
+                              <span>Hands-On Daily Lab</span>
+                            </div>
+                            <h4 className="font-bold text-sm font-display">{currentDayObj.practice_challenge.title}</h4>
+                            <p className="text-xs mt-1.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                              {currentDayObj.practice_challenge.description}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSendChat(`Show a short code solution for today's lab.`)}
+                            className="mt-4 self-start px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
+                            style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--accent-primary)' }}
+                          >
+                            Ask AI Tutor for Hint →
+                          </button>
+                        </div>
+                      )}
+
+                      <div
+                        className="p-4 rounded-2xl border flex flex-col justify-between"
+                        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="text-[11px] font-bold uppercase" style={{ color: 'var(--text-secondary)' }}>
+                            Day {currentDayObj.day} Personal Notes
+                          </label>
+                          <button
+                            type="button"
+                            onClick={saveDayNote}
+                            className="px-3 py-1 rounded-xl text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                            style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }}
+                          >
+                            {noteSaved && <Check className="w-3 h-3" />}
+                            <span>{noteSaved ? 'Saved' : 'Save Note'}</span>
+                          </button>
+                        </div>
+                        <textarea
+                          rows={5}
+                          placeholder="Write your key takeaways or code snippets for today..."
+                          value={noteDraft}
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          className="w-full p-3 rounded-xl border text-xs focus:outline-none"
+                          style={{
+                            backgroundColor: 'var(--bg-input)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </section>
 
-          {/* RIGHT PANEL: AI TUTOR CHAT DOCK */}
-          <aside className="lg:col-span-4 flex flex-col h-[calc(100vh-4rem)]" style={{ backgroundColor: 'var(--bg-base)' }}>
-            <div
-              className="p-3.5 border-b flex items-center justify-between"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          {/* RIGHT PANEL: COLLAPSIBLE AI TUTOR CHAT DOCK */}
+          {tutorOpen && (
+            <aside
+              className="w-full lg:w-96 border-t lg:border-t-0 lg:border-l flex flex-col h-[500px] lg:h-[calc(100vh-4rem)] shrink-0"
+              style={{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border-subtle)' }}
             >
-              <div className="flex items-center gap-2">
-                <div
-                  className="w-7 h-7 rounded-xl border flex items-center justify-center"
+              <div
+                className="p-3.5 border-b flex items-center justify-between"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center gap-2">
+                  <div
+                    className="w-7 h-7 rounded-xl border flex items-center justify-center"
+                    style={{
+                      backgroundColor: 'var(--accent-glow)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--accent-primary)',
+                    }}
+                  >
+                    <Cpu className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold flex items-center gap-1.5 font-display">
+                      <span>AI Tutor</span>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--accent-success)' }} />
+                    </div>
+                    <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                      Day {currentDayObj.day} • {activeModule.skill}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setTutorOpen(false)}
+                  title="Hide AI Tutor"
+                  className="p-1.5 rounded-lg border transition cursor-pointer hover:opacity-80"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Quick Chips */}
+              <div
+                className="px-3.5 py-2 border-b flex items-center gap-1.5 overflow-x-auto"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSendChat(
+                      currentDayObj.ai_tutor_prompt ||
+                        `Briefly explain Day ${currentDayObj.day} (${currentDayObj.title}) with a short code example.`
+                    )
+                  }
+                  className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer"
                   style={{
                     backgroundColor: 'var(--accent-glow)',
                     borderColor: 'var(--border-subtle)',
                     color: 'var(--accent-primary)',
                   }}
                 >
-                  <Cpu className="w-3.5 h-3.5" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold flex items-center gap-1.5 font-display">
-                    <span>AI Tutor</span>
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--accent-success)' }} />
-                  </div>
-                  <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                    Node {currentDayObj.day} • {activeModule.skill}
-                  </div>
-                </div>
+                  ✨ Explain Day {currentDayObj.day}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSendChat(`Give me a quick 2-question quiz on Day ${currentDayObj.day}.`)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
+                >
+                  🎯 Quiz me
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSendChat(`Show a short code solution for today's task.`)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
+                >
+                  💻 Task Hint
+                </button>
               </div>
-            </div>
 
-            {/* Quick Chips */}
-            <div
-              className="px-3.5 py-2 border-b flex items-center gap-1.5 overflow-x-auto"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  handleSendChat(
-                    currentDayObj.ai_tutor_prompt ||
-                      `Briefly explain Day ${currentDayObj.day} (${currentDayObj.title}) with a short code example.`
-                  )
-                }
-                className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--accent-glow)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--accent-primary)',
-                }}
-              >
-                ✨ Explain Day {currentDayObj.day}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSendChat(`Give me a quick 2-question quiz on Day ${currentDayObj.day}.`)}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer"
-                style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
-              >
-                🎯 Quiz me
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSendChat(`Show a short code solution for today's task.`)}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer"
-                style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
-              >
-                💻 Task Hint
-              </button>
-            </div>
+              {/* Messages */}
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                {(activeModule.chat_history || []).map((msg, idx) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <div key={idx} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className="max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed border"
+                        style={
+                          isUser
+                            ? {
+                                backgroundColor: 'var(--accent-primary)',
+                                borderColor: 'var(--accent-primary)',
+                                color: 'var(--btn-text)',
+                                fontWeight: 500,
+                              }
+                            : {
+                                backgroundColor: 'var(--bg-surface)',
+                                borderColor: 'var(--border-subtle)',
+                                color: 'var(--text-primary)',
+                              }
+                        }
+                      >
+                        {isUser ? msg.content : <MarkdownText content={msg.content} />}
+                      </div>
+                    </div>
+                  );
+                })}
 
-            {/* Messages */}
-            <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
-              {(activeModule.chat_history || []).map((msg, idx) => {
-                const isUser = msg.role === 'user';
-                return (
-                  <div key={idx} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+                {chatSending && (
+                  <div className="flex justify-start">
                     <div
-                      className="max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed border"
-                      style={
-                        isUser
-                          ? {
-                              backgroundColor: 'var(--accent-primary)',
-                              borderColor: 'var(--accent-primary)',
-                              color: 'var(--btn-text)',
-                              fontWeight: 500,
-                            }
-                          : {
-                              backgroundColor: 'var(--bg-surface)',
-                              borderColor: 'var(--border-subtle)',
-                              color: 'var(--text-primary)',
-                            }
-                      }
+                      className="rounded-2xl px-3.5 py-2.5 border text-xs flex items-center gap-2"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
                     >
-                      {isUser ? msg.content : <MarkdownText content={msg.content} />}
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+                      <span>Thinking...</span>
                     </div>
                   </div>
-                );
-              })}
+                )}
+                <div ref={chatEndRef} />
+              </div>
 
-              {chatSending && (
-                <div className="flex justify-start">
-                  <div
-                    className="rounded-2xl px-3.5 py-2.5 border text-xs flex items-center gap-2"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
-                    <span>Thinking...</span>
-                  </div>
-                </div>
-              )}
-              <div ref={chatEndRef} />
-            </div>
-
-            {/* Input */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendChat();
-              }}
-              className="p-3 border-t flex items-center gap-2"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <input
-                type="text"
-                placeholder="Ask AI Tutor..."
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                className="flex-1 px-3.5 py-2 rounded-xl border text-xs focus:outline-none"
-                style={{
-                  backgroundColor: 'var(--bg-input)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
+              {/* Input */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendChat();
                 }}
-              />
-              <button
-                type="submit"
-                disabled={chatSending || !chatInput.trim()}
-                className="p-2 rounded-xl disabled:opacity-40 transition cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }}
+                className="p-3 border-t flex items-center gap-2"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          </aside>
+                <input
+                  type="text"
+                  placeholder="Ask AI Tutor..."
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  className="flex-1 px-3.5 py-2 rounded-xl border text-xs focus:outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={chatSending || !chatInput.trim()}
+                  className="p-2 rounded-xl disabled:opacity-40 transition cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--btn-text)' }}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            </aside>
+          )}
         </div>
       )}
 
